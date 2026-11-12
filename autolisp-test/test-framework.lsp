@@ -100,6 +100,48 @@
   ;; fn: (function (lambda () ...))
   (t:add-test *t:current-suite* name fn))
 
+;; Chaque callback est une fonction sans argument. Le corps conserve sa place
+;; historique dans l'enregistrement ; les deux callbacks supplémentaires sont
+;; réservés au cycle de vie explicite.
+(defun deftest-fixture (name setup body teardown / tests)
+  (setq tests (cdr (t:ensure-suite *t:current-suite*)))
+  (t:replace-suite-tests *t:current-suite*
+    (cons (list name body setup teardown) tests))
+  name)
+
+(defun t:phase-ok-p (result)
+  (member (car result) '(:ok ok)))
+
+(defun t:phase-message (phase result)
+  (strcat phase ": " (if (cadddr result) (t:str (cadddr result)) "erreur")))
+
+;; T:RUN-PHASE capture les erreurs de chaque callback. Une erreur de setup
+;; interdit le corps, mais jamais le teardown. Conserver les deux diagnostics
+;; lorsqu'un échec du test est suivi d'un échec du teardown.
+(defun t:run-test (suite-name test / setup body teardown result cleanup message start)
+  (if (< (length test) 4)
+    (t:run-phase suite-name test)
+    (progn
+      (setq start (t:millisecs))
+      (setq setup (t:run-phase suite-name (list (car test) (caddr test))))
+      (if (t:phase-ok-p setup)
+        (progn
+          (setq body (t:run-phase suite-name (list (car test) (cadr test))))
+          (setq result body)
+          (if (not (t:phase-ok-p body))
+            (setq message (t:phase-message "test" body))))
+        (progn
+          (setq result setup)
+          (setq message (t:phase-message "setup" setup))))
+      (setq cleanup (t:run-phase suite-name (list (car test) (cadddr test))))
+      (if (not (t:phase-ok-p cleanup))
+        (progn
+          (setq message (strcat (if message (strcat message " | ") "")
+                               (t:phase-message "teardown" cleanup)))
+          (setq result (list (if (member (car cleanup) '(:ok :fail :error)) :error 'error)
+                             suite-name (car test) message))))
+      (list (car result) suite-name (car test) message (t:elapsed start)))))
+
 ;; -----------------------------
 ;; Formatting helpers
 ;; -----------------------------
@@ -199,7 +241,7 @@
 ;; Runner + report
 ;; -----------------------------
 
-(defun t:run-test (suite-name test / name fn r em is-fail start secs)
+(defun t:run-phase (suite-name test / name fn r em is-fail start secs)
   (setq name (car test))
   (setq fn   (cadr test))
 
