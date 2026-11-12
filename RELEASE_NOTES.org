@@ -2,6 +2,19 @@
 #+LANGUAGE: fr
 #+OPTIONS: toc:2 num:nil
 
+* 1.10.0
+
+Cycle de vie explicite des fixtures de tests.
+
+- =deftest-fixture= déclare un setup, un corps et un teardown sans argument.
+- Le teardown est appelé après une erreur du setup ou du corps. Une erreur
+  de nettoyage fait échouer le cas, en conservant aussi le diagnostic initial.
+- Les suites et =C:RUN-NAMED= utilisent le même cycle de vie ; les =deftest=
+  existants conservent leur comportement.
+- Les tests de régression couvrent les erreurs de chaque phase et le double
+  échec ; une sonde partagée vérifie également le contrat dans les CAO natives.
+- La CI utilise Clautolisp et ALFE 2.4.0 et exécute les contrats JUnit et fixtures.
+
 * 1.9.8
 
 Correction des résultats JUnit des tests lancés dans AutoCAD et BricsCAD.
