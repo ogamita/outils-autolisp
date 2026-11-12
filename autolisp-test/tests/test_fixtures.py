@@ -47,6 +47,16 @@ class Fixtures(unittest.TestCase):
                         self.assertIn('PRIMARY-ASSERTION', output)
                         self.assertIn('TEARDOWN:', output)
 
+    def test_native_contract_probe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run([ENGINE, '-norc', '--host', 'cador', '--dialect', 'bricscad-v26',
+                '-x', f'(setq *tu:repo-dir* "{tmp}" *outils-autolisp-root* "{ROOT.as_posix()}")',
+                '-l', str(ROOT / 'autolisp-test/test-runner.lsp'),
+                '-l', str(ROOT / 'autolisp-test/tests/test-fixtures.lsp'),
+                '-x', '(if (tu:verify-fixture-lifecycle) (princ "FIXTURE-CONTRACT-OK"))', '-x', '(quit)'],
+                capture_output=True, text=True, timeout=30)
+            self.assertIn('FIXTURE-CONTRACT-OK', result.stdout, result.stderr)
+
     def test_named_fixture_reports_error_and_runs_teardown(self):
         import xml.etree.ElementTree as ET
         with tempfile.TemporaryDirectory() as tmp:
