@@ -24,7 +24,7 @@ default:
 
 variables:
   GIT_SUBMODULE_STRATEGY: none
-  CLAUTOLISP_REF: "release-1.3"
+  CLAUTOLISP_REF: "release-2.4.0"
   CLAUTOLISP_PREFIX: "$CI_PROJECT_DIR/.clautolisp"
   CLAUTOLISP_GIT_URL: "https://gitlab.com/ogamita/clautolisp.git"
 
@@ -123,6 +123,29 @@ linux:clautolisp:
 
 linux:clautolisp:fabrik:
   extends: .linux-clautolisp
+  needs: ["build:clautolisp:fabrik"]
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+
+# Contrats du harnais : cycle de vie des fixtures et rapports JUnit natifs.
+.linux-test-framework:
+  extends: .linux-test
+  before_script:
+    - !reference [.linux-test, before_script]
+    - apt-get install -y --no-install-recommends python3
+  script:
+    - python3 autolisp-test/tests/test_native_junit.py
+    - python3 autolisp-test/tests/test_fixtures.py
+
+linux:test-framework:
+  extends: .linux-test-framework
+  tags: [linux, amd64, docker]
+  needs: ["build:clautolisp"]
+  rules:
+    - if: '$CI_SERVER_HOST != "fabrik.sncf.fr"'
+
+linux:test-framework:fabrik:
+  extends: .linux-test-framework
   needs: ["build:clautolisp:fabrik"]
   rules:
     - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
