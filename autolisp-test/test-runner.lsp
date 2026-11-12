@@ -792,7 +792,7 @@
      (t:trace "t:call-thunk/call" "apply")
      (apply fn nil))))
 
-(defun t:run-test (suite-name test / name fn r em tag value prev-err)
+(defun t:run-phase (suite-name test / name fn r em tag value prev-err)
   (setq name (car test))
   (setq fn   (cadr test))
   (setq *t:throw-tag* nil)
@@ -1166,6 +1166,23 @@
   @Param test-name string: nom du test
   @Returns nil
 |;
+;; Le lancement unitaire utilise le même cycle de vie que RUN-SUITE.
+(defun tu:run-fixture-named (suite-name test / result status)
+  (setq result (t:run-test suite-name test))
+  (setq status (car result))
+  (setq *tu:total-count* (1+ *tu:total-count*))
+  (cond
+    ((eq status 'ok)
+     (setq *tu:ok-count* (1+ *tu:ok-count*))
+     (tu:junit-native-result :ok suite-name (car test) nil))
+    ((eq status 'fail)
+     (setq *tu:fail-count* (1+ *tu:fail-count*))
+     (tu:junit-native-result :fail suite-name (car test) (cadddr result)))
+    (t
+     (setq *tu:error-count* (1+ *tu:error-count*))
+     (tu:junit-native-result :error suite-name (car test) (cadddr result))))
+  result)
+
 (defun C:RUN-NAMED (suite-name test-name / cell tests cur match fn *error*)
   (setq *tu:junit-start* (t:millisecs))
   (setq cell (assoc suite-name *t:suites*))
@@ -1190,6 +1207,9 @@
                          "(test introuvable)")
         (tu:junit-native-result :error suite-name test-name "(test introuvable)"))
        (t
+        (if (>= (length match) 4)
+          (tu:run-fixture-named suite-name match)
+          (progn
         (setq fn (cadr match))
         (setq *tu:current-suite* suite-name)
         (setq *tu:current-test*  test-name)
@@ -1201,7 +1221,7 @@
         ;; Atteint seulement si le test est passé sans erreur.
         (setq *tu:ok-count* (1+ *tu:ok-count*))
         (t:emit-out (strcat "OK    [" suite-name "] " test-name))
-        (tu:junit-native-result :ok suite-name test-name nil)))))
+        (tu:junit-native-result :ok suite-name test-name nil)))))))
   (princ ""))
 
 ;| @Global

@@ -323,3 +323,27 @@ attend des tests écrits avec lui :
   même répertoire ;
 - =makefiles/common.mk= — les cibles =test=, =test-clautolisp=,
   =test-bricscad= et =test-autocad= partagées par les sous-projets.
+
+* Fixtures : setup, test et teardown
+
+=deftest-fixture= enregistre trois fonctions sans argument :
+
+#+begin_src lisp
+(deftest-fixture "export isolé"
+  'preparer-export
+  'verifier-export
+  'nettoyer-export)
+#+end_src
+
+Le setup prépare les données privées du cas. Le corps n'est exécuté que si
+le setup réussit. Le teardown est appelé après chaque tentative, y compris
+après une erreur du setup, une assertion échouée ou une erreur du corps.
+Il doit donc accepter un setup partiellement terminé. Une erreur du teardown
+fait échouer le cas ; si le corps a aussi échoué, les deux diagnostics sont
+conservés. Le lancement par suite et =C:RUN-NAMED= suivent ce même contrat.
+Les appels =deftest= existants conservent leur comportement.
+
+La capture d'erreurs Lisp ne couvre pas l'arrêt du processus CAO. Le lanceur
+externe doit conserver sa restauration des ressources appartenant au job.
+
+Tests du contrat : =python3 autolisp-test/tests/test_fixtures.py=.
