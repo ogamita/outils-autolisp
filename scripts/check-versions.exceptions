@@ -1,0 +1,33 @@
+# Exceptions explicites à scripts/check-versions.sh (version-rules.md).
+#
+# Refs publiées avant l'adoption des règles (1.9.0) : elles restent en
+# place, car les supprimer casserait ceux qui les ont récupérées.  Chaque
+# exception est liée au commit visé : si la ref bouge, elle n'est plus
+# excusée et la vérification échoue.
+#
+# Format : <branch|tag> <nom> <commit>   (lignes vides et # ignorées)
+
+# Branches de l'ancien nommage, dans l'espace release-* réservé aux tags
+# (I1).  Chacune est gelée sur le tag de release correspondant et
+# atteignable depuis master.
+branch release-1.0    25b7be76ddbc0b4f8d4f8e82009d99bb5a20407c
+branch release-1.1    d528b5b48e85b38fdcb7b3e171e20229af9f8423
+branch release-1.2    d34ae7697f8331a8bd9f191441e8a34e2d99bec5
+branch release-1.2.0  e5b5fd5b4d86a29c01a12d02b2596aec20a1349c
+branch release-1.2.1  4cd85bdadd7256fea449399963e327602305d691
+branch release-1.2.2  b8bd1706e28f6f0bc33e30fbded202c8c3906660
+branch release-1.2.3  d34ae7697f8331a8bd9f191441e8a34e2d99bec5
+branch release-1.7.0  f04a0b39759aff41b0292d0315eb1e19f65f2fb1
+
+# Tags de l'ancien format (§ 3.2) : vM.m.d et marques de la série 1.0.
+tag    release-1.0     25b7be76ddbc0b4f8d4f8e82009d99bb5a20407c
+tag    tag-release-1.0 25b7be76ddbc0b4f8d4f8e82009d99bb5a20407c
+tag    tag-version-1   25b7be76ddbc0b4f8d4f8e82009d99bb5a20407c
+tag    v1.0.0          4f9653fff70eb1146831b319a2d2a512ef05f9dc
+tag    v1.0.10         25b7be76ddbc0b4f8d4f8e82009d99bb5a20407c
+tag    v1.1.0          d528b5b48e85b38fdcb7b3e171e20229af9f8423
+tag    v1.2.0          e5b5fd5b4d86a29c01a12d02b2596aec20a1349c
+tag    v1.2.1          4cd85bdadd7256fea449399963e327602305d691
+tag    v1.2.2          b8bd1706e28f6f0bc33e30fbded202c8c3906660
+tag    v1.2.3          d34ae7697f8331a8bd9f191441e8a34e2d99bec5
+tag    v1.7.0          f04a0b39759aff41b0292d0315eb1e19f65f2fb1

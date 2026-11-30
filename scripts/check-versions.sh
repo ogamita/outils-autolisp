@@ -17,6 +17,12 @@
 # Exits non-zero if any invariant is violated; prints one line per
 # check. Read-only: never creates, moves or deletes a ref.
 #
+# Local exceptions (outils-autolisp): refs listed in
+# scripts/check-versions.exceptions (or $CHECK_VERSIONS_EXCEPTIONS) as
+# `<branch|tag> <name> <commit>' are excused from I1 and from the
+# deprecated-format note, as long as they still point at that commit;
+# a listed ref that has moved is a failure.
+#
 # Scope: the local repository. Remote-tracking refs (origin/*) are used
 # for the branch checks when they exist, so a stale local checkout does
 # not produce false failures; run `git fetch --prune --tags` first.
@@ -50,6 +56,24 @@ branch_sha() {
 }
 has_branch() { [ -n "$(branch_sha "$1")" ]; }
 
+# --- explicit exceptions ---------------------------------------------
+exceptions_file=${CHECK_VERSIONS_EXCEPTIONS:-scripts/check-versions.exceptions}
+exceptions=""
+[ -f "$exceptions_file" ] && \
+    exceptions=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$exceptions_file")
+
+# excepted KIND NAME: true when NAME is listed and still at its commit.
+excepted() {
+    want=$(echo "$exceptions" | awk -v k="$1" -v n="$2" '$1 == k && $2 == n { print $3 }')
+    [ -n "$want" ] || return 1
+    if [ "$1" = branch ]; then
+        got=$(branch_sha "$2")
+    else
+        got=$(git rev-parse --verify -q "refs/tags/$2^{commit}")
+    fi
+    [ "$got" = "$want" ]
+}
+
 # Newest release tag of a series (highest d).
 newest_of_series() {
     echo "$releases" | grep -E "^release-$1\.[0-9]+$" | sort -t. -k3,3n | tail -1
@@ -59,6 +83,15 @@ newest_of_series() {
 stray=$(git for-each-ref --format='%(refname:short)' \
             'refs/heads/release-*' 'refs/remotes/origin/release-*' \
         | sed 's|^origin/||' | sort -u)
+excused=""
+unexcused=""
+for b in $stray; do
+    if excepted branch "$b"; then excused="$excused $b"; else unexcused="$unexcused $b"; fi
+done
+stray=$unexcused
+[ -n "$excused" ] && \
+    printf 'note  I1: %s legacy release-* branch(es) excused by %s\n' \
+           "$(echo $excused | wc -w | tr -d ' ')" "$exceptions_file"
 if [ -n "$stray" ]; then
     bad "I1: branches in the release-* namespace (reserved for tags)"
     for b in $stray; do note "$b"; done
@@ -149,8 +182,31 @@ ok "I7: every release is reachable from a development line"
 # --- informational: deprecated tag formats (version-rules.md § 3.2) ---
 # Not a violation: existing vM.m.d / <program>-vA.B.C tags are published
 # refs and stay. Reported so nobody starts creating them again.
-legacy=$(git tag --list | grep -v '^release-' \
-         | grep -Ec '^(v[0-9]|[a-z][a-z0-9-]*-v?[0-9])' || true)
+legacy=0
+for t in $(git tag --list | grep -v '^release-' \
+           | grep -E '^(v[0-9]|[a-z][a-z0-9-]*-v?[0-9])'); do
+    excepted tag "$t" || legacy=$((legacy + 1))
+done
+
+# A listed exception whose ref has moved is no longer excused.
+echo "$exceptions" | while read -r kind name want; do
+    [ -n "$kind" ] || continue
+    if [ "$kind" = branch ]; then
+        got=$(branch_sha "$name")
+    else
+        got=$(git rev-parse --verify -q "refs/tags/$name^{commit}")
+    fi
+    if [ -z "$got" ]; then
+        printf 'note  exception %s %s: ref gone, entry can be removed\n' "$kind" "$name"
+    elif [ "$got" != "$want" ]; then
+        printf 'FAIL  exception %s %s: now at %s, listed at %s\n' "$kind" "$name" \
+               "$(echo "$got" | cut -c1-8)" "$(echo "$want" | cut -c1-8)"
+    fi
+done > "${TMPDIR:-/tmp}/check-versions.$$"
+cat "${TMPDIR:-/tmp}/check-versions.$$"
+fail=$((fail + $(grep -c '^FAIL' "${TMPDIR:-/tmp}/check-versions.$$")))
+rm -f "${TMPDIR:-/tmp}/check-versions.$$"
+
 [ "${legacy:-0}" -gt 0 ] && \
     printf 'note  %s tag(s) in a deprecated format (vM.m.d, <program>-vA.B.C) — kept, but create no more\n' "$legacy"
 
