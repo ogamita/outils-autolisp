@@ -1326,21 +1326,5 @@
      (list 'tu:source-load (cons 'list (mapcar 'tu:source-form (cdr form)))))
     (t (mapcar 'tu:source-form form))))
 
-;| @Global
-  Convertit un resultat du harnais vers le protocole JUnit.
-  @Param res list: statut, suite, nom, message et duree
-  @Returns list: resultat compatible avec t:junit-record
-|;
-(defun tu:junit-result (res / status)
-  (setq status
-        (cond
-          ((eq (car res) 'ok) :ok)
-          ((eq (car res) 'fail) :fail)
-          (t :error)))
-  (list status
-        (cadr res)
-        (caddr res)
-        (cadddr res)
-        (if (numberp (nth 4 res)) (nth 4 res) 0.0)))
 
 (princ "")
