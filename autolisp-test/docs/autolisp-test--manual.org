@@ -204,7 +204,7 @@ puis, par suite :
 Total: N  OK: N  FAIL: N  ERROR: N  SKIP: N
 #+end_example
 
-Le compteur =SKIP= est ajouté en fin de ligne (version 1.10.0) : une
+Le compteur =SKIP= est ajouté en fin de ligne (version 1.11.0) : une
 lecture du début du bilan reste valable.
 
 =FAIL= et =ERROR= sont distincts : un =FAIL= est une assertion qui n'a
