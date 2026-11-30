@@ -31,3 +31,7 @@ tag    v1.2.1          4cd85bdadd7256fea449399963e327602305d691
 tag    v1.2.2          b8bd1706e28f6f0bc33e30fbded202c8c3906660
 tag    v1.2.3          d34ae7697f8331a8bd9f191441e8a34e2d99bec5
 tag    v1.7.0          f04a0b39759aff41b0292d0315eb1e19f65f2fb1
+
+# Marque de sauvegarde posée avant l'intégration des fixtures de tests
+# (ouverture du développement 1.9.9, après la release 1.9.8).
+tag    before-test-fixtures-1.9.9 f66fab17a5f75b9da6c2a1afc1022701e9b897fb
