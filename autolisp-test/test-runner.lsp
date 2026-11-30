@@ -885,7 +885,28 @@
   (t:emit-out
     (strcat prefix " [" suite "] " name (t:result-message res))))
 
-(defun run-suite (suite-name / cell tests test total ok fail err abort skip res)
+;| @Global
+  Convertit un résultat du harnais en enregistrement JUnit du framework.
+  ABORT devient une erreur JUnit, avec l'étiquette et la valeur interrompues.
+  @Param res list: (STATUT SUITE NOM MESSAGE), STATUT valant ok, fail, error,
+                   skip ou abort
+  @Param secs real: durée du test en secondes
+  @Returns list: (STATUT SUITE NOM MESSAGE DURÉE) avec :ok, :fail, :error ou :skip
+|;
+(defun tu:junit-result (res secs / kind message)
+  (setq kind (car res))
+  (setq message (nth 3 res))
+  (list (cond ((eq kind 'ok) :ok)
+              ((eq kind 'fail) :fail)
+              ((eq kind 'skip) :skip)
+              (t :error))
+        (cadr res)
+        (caddr res)
+        (if message (vl-princ-to-string message) nil)
+        secs))
+
+(defun run-suite (suite-name / cell tests test total ok fail err abort skip res
+                               results start test-start)
   (setq cell (assoc suite-name *t:suites*))
   (if (null cell)
     (progn
@@ -899,10 +920,14 @@
       (setq err 0)
       (setq abort 0)
       (setq skip 0)
+      (setq results nil)
+      (setq start (t:millisecs))
 
       (foreach test tests
         (setq total (1+ total))
+        (setq test-start (t:millisecs))
         (setq res (t:run-test suite-name test))
+        (setq results (cons (tu:junit-result res (t:elapsed test-start)) results))
         (t:print-result res)
         (cond
           ((eq (car res) 'ok)    (setq ok (1+ ok)))
@@ -919,6 +944,8 @@
       (setq *t:last-error* (+ *t:last-error* err))
       (setq *t:last-abort* (+ *t:last-abort* abort))
       (setq *t:last-skip* (+ *t:last-skip* skip))
+      ;; Rapport JUnit, si AUTOLISP_TEST_JUNIT ou *t:junit-file* le demande.
+      (t:junit-record suite-name (reverse results) (t:elapsed start))
       (list 'suite suite-name 'total total 'ok ok 'fail fail 'error err 'abort abort
             'skip skip))))
 
@@ -929,6 +956,7 @@
   (setq *t:last-error* 0)
   (setq *t:last-abort* 0)
   (setq *t:last-skip* 0)
+  (setq *t:junit-suites* nil)
   (setq summaries nil)
   (foreach s *t:suites*
     (setq summaries (cons (run-suite (car s)) summaries)))
