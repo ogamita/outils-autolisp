@@ -1380,4 +1380,19 @@
     (tu:set-status 0))
   (princ ""))
 
+;| @Global
+  Remplace les LOAD executables par le lecteur du harnais avant la normalisation
+  ALFE. Les donnees citees et FUNCTION restent intactes, comme dans ALFE.
+  @Param form any: forme source a normaliser
+  @Returns any: forme avec chargements imbriques preservant leur valeur
+|;
+(defun tu:source-form (form)
+  (cond
+    ((atom form) form)
+    ((member (car form) '(quote function)) form)
+    ((eq (car form) 'load)
+     (list 'tu:source-load (cons 'list (mapcar 'tu:source-form (cdr form)))))
+    (t (mapcar 'tu:source-form form))))
+
+
 (princ "")
