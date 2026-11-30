@@ -123,7 +123,58 @@ sinon.
 #+end_src
 
 =signals-error= appelle son /thunk/ sous =vl-catch-all-apply= : le test
-réussit si et seulement si une erreur est signalée.
+réussit si et seulement si une erreur est signalée. Une omission
+demandée dans le /thunk/ par =skip-test= n'est pas l'erreur attendue :
+elle omet le test entier.
+
+* Tests omis
+
+Un test peut s'arrêter sans être ni réussi ni échoué : il est alors
+rapporté =SKIP= avec une raison, compté à part, et ne rend pas le
+statut non nul. Deux moyens, qui donnent le même résultat :
+
+- =(skip-test "raison")=, appelé dans le corps du test ;
+- la variable d'environnement =AUTOLISP_TEST_SKIP= (ou, à défaut, la
+  variable AutoLISP =*t:skip-tests*=), qui désactive des tests sans
+  modifier leur source.
+
+** =skip-test=
+
+#+begin_src lisp
+;; Omission permanente : un cas qui reste manuel.
+(deftest "controle-visuel-du-trace"
+  (function
+    (lambda ()
+      (skip-test "Pas 3 et 4 : contrôle visuel, manuel"))))
+
+;; Omission conditionnelle : une ressource absente sur ce moteur.
+(deftest "ouvre-le-dessin"
+  (function
+    (lambda (/ doc)
+      (if (not (vl-catch-all-apply 'vlax-get-acad-object nil))
+        (skip-test "ActiveX indisponible sur ce moteur"))
+      ...)))
+#+end_src
+
+La raison est obligatoire. Les assertions déjà passées ne changent rien :
+le test est omis dès l'appel, et les instructions suivantes ne sont pas
+exécutées. =deftest= garde sa forme à deux arguments ; les outils qui
+lisent les fichiers de tests sans les exécuter continuent de voir le test.
+
+** =AUTOLISP_TEST_SKIP=
+
+Sa valeur est un motif =wcmatch= appliqué à la chaîne ="suite/nom"= ;
+la virgule sépare plusieurs motifs. Un test qui correspond n'est pas
+exécuté et est rapporté avec la raison =disabled by AUTOLISP_TEST_SKIP=.
+
+#+begin_src sh
+AUTOLISP_TEST_SKIP='sigfic-cad/import-*,export/lent' make test-clautolisp
+#+end_src
+
+Pour =wcmatch=, =#=, =@=, =.=, =*=, =?=, =~=, =[=, =]= et la virgule sont
+spéciaux : un point désigne tout caractère non alphanumérique, et un
+caractère spécial littéral se précède d'une apostrophe inverse
+(=scalconcat`.lsp/*=). La comparaison respecte la casse.
 
 * Exécution
 
@@ -143,36 +194,41 @@ Une ligne par test :
 OK    [suite] nom-du-test
 FAIL  [suite] nom-du-test -- TEST-FAIL: is-equal: expected=3 actual=4
 ERROR [suite] nom-du-test -- message de l'erreur
+SKIP  [suite] nom-du-test -- raison de l'omission
 #+end_example
 
 puis, par suite :
 
 #+begin_example
 ---- Suite [suite] ----
-Total: N  OK: N  FAIL: N  ERROR: N
+Total: N  OK: N  FAIL: N  ERROR: N  SKIP: N
 #+end_example
+
+Le compteur =SKIP= est ajouté en fin de ligne (version 1.10.0) : une
+lecture du début du bilan reste valable.
 
 =FAIL= et =ERROR= sont distincts : un =FAIL= est une assertion qui n'a
 pas tenu (le message commence par =TEST-FAIL:=), un =ERROR= est
 n'importe quelle *autre* erreur — le test lui-même est cassé.
 
-Les lignes =OK= et les résumés partent sur la sortie standard, les
-=FAIL= et =ERROR= sur la sortie d'erreur.
+Les lignes =OK=, =SKIP= et les résumés partent sur la sortie standard,
+les =FAIL= et =ERROR= sur la sortie d'erreur.
 
 ** Compteurs
 
-Après exécution, quatre variables globales portent les totaux :
+Après exécution, cinq variables globales portent les totaux :
 
 - =*t:last-total*=
 - =*t:last-ok*=
 - =*t:last-fail*=
 - =*t:last-error*=
+- =*t:last-skip*=, tests omis (ni réussis ni échoués)
 
 =run-all= les remet à zéro avant de commencer ; =run-suite= *ajoute*
 aux compteurs, ce qui permet d'enchaîner plusieurs suites choisies.
 
 Le résumé rendu par =run-suite= est la liste
-=(:suite NOM :total N :ok N :fail N :error N)=.
+=(:suite NOM :total N :ok N :fail N :error N :skip N)=.
 
 ** Code de sortie
 
@@ -218,7 +274,9 @@ un =run-tests.lsp= existant n'a rien à changer. Chaque suite donne un
 =<testsuite>=, chaque test un =<testcase classname="suite" name="test">=
 avec sa durée (variable système =MILLISECS=, 0 si l'hôte ne la fournit
 pas) ; un =FAIL= devient un =<failure>=, un =ERROR= un =<error>=, avec le
-message de l'erreur.
+message de l'erreur, et un =SKIP= un =<skipped message="raison"/>= ; les
+attributs =skipped= de =<testsuite>= et =<testsuites>= comptent les tests
+omis.
 
 Un exécuteur maison qui n'appelle pas =run-suite= (c'est le cas
 d'=autolisp-formatter=) alimente le même rapport par :
@@ -226,7 +284,8 @@ d'=autolisp-formatter=) alimente le même rapport par :
 #+begin_src lisp
 (t:junit-record suite-name results secondes)
 ;; results : liste de (STATUT SUITE NOM MESSAGE DURÉE-EN-SECONDES),
-;;           STATUT valant :ok, :fail ou :error.
+;;           STATUT valant :ok, :fail, :error ou :skip
+;;           (MESSAGE est alors la raison de l'omission).
 #+end_src
 
 Côté =make=, il suffit de passer =JUNIT_DIR= (voir

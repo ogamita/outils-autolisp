@@ -46,6 +46,9 @@ Charger le framework, déclarer les tests, puis lancer :
   - `(is-equal attendu obtenu [msg])`
   - `(is-approx attendu obtenu tolerance [msg])`
   - `(signals-error thunk [msg])`
+- Omission (voir « Tests omis ») :
+  - `(skip-test "raison")`
+  - variable d'environnement `AUTOLISP_TEST_SKIP`
 - Exécution :
   - `(run-suite "nom")`
   - `(run-all)`
@@ -55,16 +58,37 @@ Par test :
 - `OK    [suite] test-name`
 - `FAIL  [suite] test-name -- ...`
 - `ERROR [suite] test-name -- ...`
+- `SKIP  [suite] test-name -- raison`
 
 Par suite :
 - `---- Suite [suite] ----`
-- `Total: N  OK: N  FAIL: N  ERROR: N`
+- `Total: N  OK: N  FAIL: N  ERROR: N  SKIP: N`
 
 Compteurs globaux :
 - `*t:last-total*`
 - `*t:last-ok*`
 - `*t:last-fail*`
 - `*t:last-error*`
+- `*t:last-skip*`
+
+## Tests omis
+Un test peut être omis : il n'est ni réussi ni échoué, il est rapporté `SKIP`
+avec sa raison, compté à part, écrit `<skipped>` dans le rapport JUnit, et ne
+rend pas le statut non nul.
+- `(skip-test "raison")` dans le corps du test l'arrête aussitôt : au début
+  pour un cas qui reste manuel, sous condition pour une ressource absente.
+  `deftest` garde sa forme à deux arguments.
+- `AUTOLISP_TEST_SKIP` (ou `*t:skip-tests*`) désactive sans modifier le
+  source : motif `wcmatch` sur `"suite/nom"`, virgule entre motifs ; raison
+  `disabled by AUTOLISP_TEST_SKIP`.
+
+```lisp
+(deftest
+  "controle-visuel"
+  (function
+    (lambda ()
+      (skip-test "Pas 3 et 4 : contrôle visuel, manuel"))))
+```
 
 ## Rapport JUnit (GitLab)
 Facultatif, en plus de la sortie console : si `AUTOLISP_TEST_JUNIT` (ou `*t:junit-file*`) nomme un fichier, chaque `run-suite` y (ré)écrit un rapport JUnit XML de toutes les suites exécutées. Avec `make`, passer `JUNIT_DIR=<répertoire>` (cf. `makefiles/common.mk`). Détails dans `autolisp-test--manual.org`.
@@ -158,15 +182,17 @@ comme des erreurs dans le bilan : un motif qui ne désigne aucun fichier, un
 
 ### Bilan et statut
 `C:MAIN` exécute toutes les suites. Le résultat de chaque test s'affiche
-sous la forme `OK`, `FAIL`, `ERROR` ou `ABORT`. Le bilan de chaque suite
-suit :
-- `Total: N  OK: N  FAIL: N  ERROR: N  ABORT: N`
+sous la forme `OK`, `FAIL`, `ERROR`, `ABORT` ou `SKIP`. Le bilan de chaque
+suite suit :
+- `Total: N  OK: N  FAIL: N  ERROR: N  ABORT: N  SKIP: N`
 
 Le bilan global vient ensuite, précédé de `==== <projet> ==== ` si
 `*tu:project-name*` est défini. Les échecs de chargement y figurent comme
 erreurs `[(chargement)]`.
 
-Le statut vaut 0 si tout est passé, et 1 sinon. Il est écrit dans
+Le statut vaut 0 si tout est passé, et 1 sinon ; les tests omis ne
+comptent pas comme des échecs. `C:MAIN` écrit aussi le rapport JUnit demandé
+par `AUTOLISP_TEST_JUNIT`. Il est écrit dans
 `*tu:statusfile*` (ou `STATUSFILE`), puis transmis par
 `autolisp-set-status` quand alfe ou clautolisp le fournit.
 
@@ -198,4 +224,5 @@ ou de suites introuvables. `AUTOLISP_TEST_JUNIT` doit être configuré dans le
 moteur Lisp avant ces appels ; le transmettre explicitement avec `setenv`
 lorsque le moteur ne reprend pas l'environnement du processus lanceur.
 Le chemin `C:MAIN` continue de publier les suites via `run-suite`.
-Vérification sans CAO : `python3 autolisp-test/tests/test_native_junit.py`.
+Vérification sans CAO : `python3 autolisp-test/tests/test_native_junit.py`
+et, pour les tests omis, `python3 autolisp-test/tests/test_skip.py`.
