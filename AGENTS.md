@@ -17,9 +17,11 @@ Règles pratiques:
 - `LF` pour les scripts shell, Python, PowerShell, les `Makefile` et les autres fichiers exécutés directement par des outils Unix.
 - `CRLF` pour les fichiers `*.lsp`, `*.lisp`, `*.org`, `*.scr` et, sauf exception technique explicite, pour les autres fichiers documentaires.
 - À chaque modification de `autolisp-script/autolisp` ou d'une dépendance runtime qu'il charge, incrémenter automatiquement `VERSION_PATCH` dans `autolisp-script/VERSION.TXT`.
+- `VERSION` à la racine est la source de vérité de la version de publication. Tous les fichiers `.alpm`, ainsi que `autolisp-introspection/VERSION.TXT` et `autolisp-test/VERSION.TXT`, doivent porter exactement cette version à chaque commit. Lors de toute modification de `VERSION`, synchroniser les `.alpm` avec `scripts/stamp-alpm-version.sh` et les deux `VERSION.TXT` dans la même modification, puis exécuter `make check-version-coherence`. Un nouveau `.alpm` reprend cette version. Les versions propres aux programmes (`autolisp-script/VERSION.TXT` et `dwg-identifier/src/cli.lisp`) restent indépendantes, comme les références Git régies par `version-rules.md`.
 - Dans le code source, les identificateurs peuvent rester sans accent; en revanche, les commentaires et textes français doivent être accentués.
 - Pour un nouveau fichier documentaire, choisir `org-mode` par défaut sauf raison technique explicite.
 - Pour un fichier existant, on peut ajuster l'encodage et les fins de ligne pour respecter ces conventions, sans changer son format.
+- Sur ce poste Windows, GNU Make 4.4.1 est disponible à l'emplacement `C:/Program Files/make-4.4.1-with-guile-w32/bin/make.exe`.
 
 Organisation du dépôt:
 

@@ -1,18 +1,612 @@
 stages:
+  - build
   - test
+  - benchmark
+  - release
+  - collect
+
+# version-M.m et version-M sont des POINTEURS : on ne fait que les
+# déplacer sur un commit déjà tagué, dont le pipeline a déjà tourné.
+# Sans cette règle, chaque publication en déclenche trois de plus, qui
+# se disputent les mêmes runners que celui du tag.
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^version-/'
+      when: never
+    - when: always
 
 default:
-  image: alpine:3.21
-  before_script:
-    - apk add --no-cache bash make perl diffutils grep sed findutils coreutils
+  # Retry transient runner/infrastructure failures (e.g. a shared
+  # runner's docker daemon returning EOF during prepare).
+  retry:
+    max: 2
+    when: [runner_system_failure, stuck_or_timeout_failure, scheduler_failure]
 
-autolisp_script_tests:
-  stage: test
+variables:
+  GIT_SUBMODULE_STRATEGY: none
+  CLAUTOLISP_REF: "release-2.4.0"
+  CLAUTOLISP_PREFIX: "$CI_PROJECT_DIR/.clautolisp"
+  CLAUTOLISP_GIT_URL: "https://gitlab.com/ogamita/clautolisp.git"
+
+  # Images de base d'une AUTRE architecture, épinglées à leur DIGEST DE
+  # MANIFESTE par architecture.
+  #
+  # Le runner docker de GitLab Runner ignore la clé `platform' : un
+  # `arm64v8/debian:bookworm' est donc résolu comme amd64 et le tirage
+  # échoue sur « no matching manifest for linux/amd64 ». Épingler le
+  # sous-manifeste arm force le démon à tirer CETTE image-là (mono
+  # plate-forme), que binfmt / qemu-user-static exécute ensuite.
+  #
+  # Rafraîchir avec :
+  #   docker manifest inspect debian:bookworm \
+  #     | jq -r '.manifests[]|select(.platform.architecture=="arm64" or
+  #              (.platform.architecture=="arm" and .platform.variant=="v7"))
+  #              |"\(.platform.architecture)\(.platform.variant//"") \(.digest)"'
+  DEBIAN_ARM64_BASE: "debian@sha256:62743235a2f74084cf11ba2ae8cb2a7dfcfa5cd33d44debaf9c45b3012f09192"
+  DEBIAN_ARMV7_BASE: "debian@sha256:e774455174cd21d5b6c3d1f59aa515ad583026eb8755ed398e52ad1a796a1c70"
+  UBUNTU_ARM64_BASE: "ubuntu@sha256:b17516cd982bf06bdd5d5600253d12a8de017b9eb831cc052b532a0363d294f9"
+
+# Deux instances GitLab avec des runners différents :
+#   - gitlab.com (ogamita / pjb-cimon) : runners taggés <os>+<exécuteur>
+#     (linux/docker, macos/shell, windows/shell).
+#   - fabrik.sncf.fr : runners d'instance (partagés) SANS tags → il faut des
+#     jobs SANS tags. On duplique donc les jobs Linux (docker) : variante taggée
+#     pour gitlab.com, variante non taggée pour fabrik, sélectionnées par
+#     $CI_SERVER_HOST. (Un tag vide via variable ne marche pas : GitLab ne
+#     ferait matcher aucun runner.)
+# Les runners CAO (macOS/Windows) et la matrice de release n'existent que
+# sur gitlab.com.
+
+# ===========================================================================
+# LINUX (docker) : build de clautolisp stable puis suites headless.
+# ===========================================================================
+
+.build-clautolisp:
+  stage: build
+  image: debian:bookworm
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends make bash perl sbcl git curl ca-certificates
+    - curl -fsSL https://beta.quicklisp.org/quicklisp.lisp -o /tmp/quicklisp.lisp
+    - 'sbcl --non-interactive --load /tmp/quicklisp.lisp --eval "(quicklisp-quickstart:install)" --eval "(ql-util:without-prompting (ql:add-to-init-file))"'
   script:
-    - make -C autolisp-script test-fakecad TEST_TIMEOUT=10
+    - 'git clone --depth 1 --branch "$CLAUTOLISP_REF" "$CLAUTOLISP_GIT_URL" clautolisp-stable'
+    - make -C clautolisp-stable build-programs
+    - 'make -C clautolisp-stable install-programs PREFIX="$CLAUTOLISP_PREFIX"'
+    - '"$CLAUTOLISP_PREFIX/bin/clautolisp" --version'
+    - '"$CLAUTOLISP_PREFIX/bin/alfe" --version'
+  artifacts:
+    paths:
+      - .clautolisp/
+    expire_in: 1 day
+
+build:clautolisp:
+  extends: .build-clautolisp
+  tags: [linux, amd64, docker]
   rules:
-    - changes:
-        - .gitlab-ci.yml
-        - Makefile
-        - autolisp-script/**/*
+    - if: '$CI_SERVER_HOST != "fabrik.sncf.fr"'
+
+build:clautolisp:fabrik:
+  extends: .build-clautolisp
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+
+.linux-test:
+  stage: test
+  image: debian:bookworm
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends make bash perl
+    - 'export PATH="$CLAUTOLISP_PREFIX/bin:$PATH"'
+
+.linux-clautolisp:
+  extends: .linux-test
+  parallel:
+    matrix:
+      - SUBPROJECT: [autolisp-algetypes, autolisp-vector, autolisp-hash-table, autolisp-json, autolisp-doc, autolisp-misc]
+  script:
+    - 'make -C "$SUBPROJECT" test-clautolisp JUNIT_DIR="$CI_PROJECT_DIR/junit"'
+  # Rapport JUnit (onglet « Tests » du pipeline et widget de la MR). La sortie
+  # console reste inchangée ; autolisp-misc (harnais shell) n'en produit pas.
+  artifacts:
+    when: always
+    reports:
+      junit: junit/*.xml
+    expire_in: 30 days
+
+linux:clautolisp:
+  extends: .linux-clautolisp
+  tags: [linux, amd64, docker]
+  needs: ["build:clautolisp"]
+  rules:
+    - if: '$CI_SERVER_HOST != "fabrik.sncf.fr"'
+
+linux:clautolisp:fabrik:
+  extends: .linux-clautolisp
+  needs: ["build:clautolisp:fabrik"]
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+
+# Contrats du harnais : cycle de vie des fixtures et rapports JUnit natifs.
+.linux-test-framework:
+  extends: .linux-test
+  before_script:
+    - !reference [.linux-test, before_script]
+    - apt-get install -y --no-install-recommends python3
+  script:
+    - python3 autolisp-test/tests/test_native_junit.py
+    - python3 autolisp-test/tests/test_fixtures.py
+
+linux:test-framework:
+  extends: .linux-test-framework
+  tags: [linux, amd64, docker]
+  needs: ["build:clautolisp"]
+  rules:
+    - if: '$CI_SERVER_HOST != "fabrik.sncf.fr"'
+
+linux:test-framework:fabrik:
+  extends: .linux-test-framework
+  needs: ["build:clautolisp:fabrik"]
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+
+# (autolisp-script est déprécié — remplacé par alfe ; ses tests sont retirés.)
+
+# ===========================================================================
+# BENCHMARK (Linux/docker, à la fin des tests) : vitesse des structures vs
+# liste/a-list. Résultats sur le log ET dans l'artefact benchmark-results.txt.
+# ===========================================================================
+
+.benchmark:
+  stage: benchmark
+  image: debian:bookworm
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends make bash perl
+    - 'export PATH="$CLAUTOLISP_PREFIX/bin:$PATH"'
+  script:
+    - make benchmark BACKEND=clautolisp
+  artifacts:
+    paths:
+      - benchmark-results.txt
+    when: always
+    expire_in: 30 days
+
+benchmark:
+  extends: .benchmark
+  tags: [linux, amd64, docker]
+  rules:
+    - if: '$CI_SERVER_HOST != "fabrik.sncf.fr"'
+
+benchmark:fabrik:
+  extends: .benchmark
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+
+# ===========================================================================
+# macOS / Windows (shell, gitlab.com uniquement) : moteurs installés localement.
+# Un seul job par moteur (un clic = toute la série). Auto sur release-*, manuel
+# sinon. Jamais sur fabrik (pas de runner macOS/Windows).
+# ===========================================================================
+
+.on-release-or-manual:
+  stage: test
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH =~ /^release-/'
+    - if: '$CI_COMMIT_TAG =~ /^release-[0-9]/'
     - when: manual
+  allow_failure: true
+
+macos:clautolisp:
+  extends: .on-release-or-manual
+  tags: [macos, shell]
+  script:
+    - 'make test-clautolisp JUNIT_DIR="$CI_PROJECT_DIR/junit"'
+  artifacts:
+    when: always
+    reports:
+      junit: junit/*.xml
+    expire_in: 30 days
+
+macos:bricscad:
+  extends: .on-release-or-manual
+  tags: [macos, shell]
+  script:
+    - 'make test-bricscad JUNIT_DIR="$CI_PROJECT_DIR/junit"'
+  artifacts:
+    when: always
+    reports:
+      junit: junit/*.xml
+    expire_in: 30 days
+
+windows:clautolisp:
+  extends: .on-release-or-manual
+  tags: [windows, shell]
+  script:
+    - '$j = "$env:CI_PROJECT_DIR/junit" -replace ''\\'',''/''; foreach ($d in "autolisp-algetypes","autolisp-vector","autolisp-hash-table","autolisp-json","autolisp-doc","autolisp-misc") { Write-Host "== $d (clautolisp) =="; make -C $d test-clautolisp JUNIT_DIR="$j"; if ($LASTEXITCODE) { exit 1 } }'
+  artifacts:
+    when: always
+    reports:
+      junit: junit/*.xml
+    expire_in: 30 days
+
+windows:bricscad:
+  extends: .on-release-or-manual
+  tags: [windows, shell]
+  script:
+    - '$j = "$env:CI_PROJECT_DIR/junit" -replace ''\\'',''/''; foreach ($d in "autolisp-algetypes","autolisp-vector","autolisp-hash-table","autolisp-json","autolisp-doc") { Write-Host "== $d (bricscad) =="; make -C $d test-bricscad JUNIT_DIR="$j"; if ($LASTEXITCODE) { exit 1 } }'
+  artifacts:
+    when: always
+    reports:
+      junit: junit/*.xml
+    expire_in: 30 days
+
+windows:autocad:
+  extends: .on-release-or-manual
+  tags: [windows, shell]
+  script:
+    - '$j = "$env:CI_PROJECT_DIR/junit" -replace ''\\'',''/''; foreach ($d in "autolisp-algetypes","autolisp-vector","autolisp-hash-table","autolisp-json","autolisp-doc") { Write-Host "== $d (autocad) =="; make -C $d test-autocad JUNIT_DIR="$j"; if ($LASTEXITCODE) { exit 1 } }'
+  artifacts:
+    when: always
+    reports:
+      junit: junit/*.xml
+    expire_in: 30 days
+
+# ===========================================================================
+# RELEASE
+# ===========================================================================
+#
+# Deux familles d'artefacts, parce qu'elles n'ont pas la même nature :
+#
+#   INDÉPENDANTS DE LA PLATE-FORME — libraries (systèmes ALPM : du source
+#     AutoLISP), documentation (org rendu en pdf/info/html) et sources.
+#     Aucun code binaire : un seul runner Linux les produit, une fois.
+#     Chacun sort en .tar.bz2 ET en .zip (les utilisateurs Windows n'ont
+#     ni tar ni bzip2 sous la main) — cf. la macro package-stage du
+#     Makefile racine.
+#
+#   PROPRES À UNE CIBLE — programs : dwg-identify est une image SBCL,
+#     donc un artefact par os/arch. La matrice demandée est
+#       debian   x86, x86-64, arm64
+#       ubuntu   x86-64, arm64
+#       raspbian arm32
+#       macos    arm64
+#       windows  x86-64
+#     Les lanes Linux tournent dans des images docker, macOS et Windows
+#     sur les runners shell.
+#
+# Tout part du MÊME arbre staged que l'installation (build-rules.md B7) :
+# déballer un artefact et installer donnent le même arbre.
+#
+# Déclenchement : automatique sur un tag release-M.m.d, manuel sinon.
+
+.release-rules:
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+      when: never
+    - if: '$CI_COMMIT_TAG =~ /^release-[0-9]/'
+      when: on_success
+    - when: manual
+      allow_failure: true
+  # L'ORDRE DES ÉTAPES NE DOIT PAS SERVIR DE PORTE ICI. Sans `needs',
+  # l'étape release attend que TOUTE l'étape test soit terminée — y
+  # compris les lanes CAO macOS et Windows, qui tournent sur des postes
+  # intermittents. Runner Windows éteint = jobs `pending' indéfiniment,
+  # et la publication entière reste bloquée derrière eux, alors qu'elle
+  # ne dépend d'aucun de leurs résultats (c'est arrivé sur la 1.9.1).
+  #
+  # La porte utile est la suite Linux : elle, elle doit passer. On la
+  # nomme explicitement — un `needs' sur un job parallel:matrix attend
+  # tous ses enfants — et les lanes CAO redeviennent ce qu'elles sont :
+  # informatives, jamais bloquantes.
+  #
+  # artifacts:false : chaque lane fabrique elle-même son installation
+  # clautolisp dans $CLAUTOLISP_PREFIX, qui est justement
+  # $CI_PROJECT_DIR/.clautolisp — l'artefact de build:clautolisp
+  # (une installation de PROGRAMMES) y atterrirait par-dessus.
+  needs:
+    - job: "linux:clautolisp"
+      artifacts: false
+
+# --- artefacts indépendants de la plate-forme ------------------------------
+#
+# La documentation est la phase lente (Emacs + TeX pour 10 manuels x 4
+# formats), mais elle n'est liée à aucune plate-forme : elle tourne sur
+# le runner Linux toujours disponible.
+
+release:portable:
+  extends: .release-rules
+  stage: release
+  image: debian:bookworm
+  tags: [linux, amd64, docker]
+  before_script:
+    - apt-get update
+    # La chaîne documentaire : Emacs (export org), texinfo (makeinfo,
+    # pour l'Info et les deux formes HTML), TeX (les PDF).
+    # texlive-plain-generic fournit ulem, et texlive-fonts-recommended
+    # wasysym : deux paquets que l'export LaTeX d'org charge par défaut
+    # et que « texlive texlive-latex-extra » seuls n'apportent pas —
+    # sans eux, chaque PDF échoue sur un \usepackage introuvable.
+    - >
+      apt-get install -y --no-install-recommends
+      make bash git bzip2 zip ca-certificates
+      emacs-nox texinfo
+      texlive texlive-latex-base texlive-latex-recommended texlive-latex-extra
+      texlive-fonts-recommended texlive-plain-generic texlive-lang-french
+    - command -v emacs makeinfo pdflatex zip
+  script:
+    - make release-libraries
+    - make release-documentation
+    - make release-sources
+    - ls -l dist/
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-portable"
+    paths: [dist/]
+    expire_in: 30 days
+
+# --- programs : la matrice dwg-identify ------------------------------------
+#
+# Chaque lane doit disposer d'une installation clautolisp (sources CL +
+# codec DWG natif) pour l'os/arch cible : c'est une dépendance SYSTÈME de
+# dwg-identifier, pas un sous-module. On la fabrique sur place à partir
+# des sources de clautolisp — `make release-libraries' y produit un
+# tarball déjà en forme de $PREFIX (share/common-lisp/source/clautolisp/
+# + lib/clautolisp/<os>/<arch>/), qu'il suffit de déballer dans
+# $CLAUTOLISP_PREFIX. C'est exactement la disposition que le Makefile de
+# dwg-identifier documente comme requise.
+
+.release-programs-linux:
+  extends: .release-rules
+  stage: release
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+  before_script:
+    - apt-get update
+    - >
+      apt-get install -y --no-install-recommends
+      make bash git curl ca-certificates bzip2 zip
+      sbcl cmake m4 build-essential pkg-config
+    # Quicklisp fournit cffi, dont dépendent clautolisp/drawing-dwg et
+    # dwg-identifier.
+    - curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/ql.lisp https://beta.quicklisp.org/quicklisp.lisp
+    - 'sbcl --non-interactive --load /tmp/ql.lisp --eval "(quicklisp-quickstart:install)" --eval "(ql-util:without-prompting (ql:add-to-init-file))"'
+    # clautolisp : bibliothèques (sources CL + libredwg + shim) pour CETTE cible.
+    - 'git clone --depth 1 --branch "$CLAUTOLISP_REF" "$CLAUTOLISP_GIT_URL" clautolisp-src'
+    - 'git -C clautolisp-src submodule update --init --recursive --depth 1'
+    - make -C clautolisp-src release-libraries
+    - mkdir -p "$CLAUTOLISP_PREFIX"
+    - 'for t in clautolisp-src/dist/clautolisp-*-libraries-*.tar.bz2 ; do tar -C "$CLAUTOLISP_PREFIX" -xjf "$t" ; done'
+    - 'test -f "$CLAUTOLISP_PREFIX/share/common-lisp/source/clautolisp/clautolisp.asd"'
+  script:
+    - 'make build-programs CLAUTOLISP_PREFIX="$CLAUTOLISP_PREFIX"'
+    - 'make release-programs CLAUTOLISP_PREFIX="$CLAUTOLISP_PREFIX"'
+    - ls -l dist/
+  artifacts:
+    paths: [dist/]
+    expire_in: 30 days
+
+# Debian x86-64 — la cible de référence.
+release:programs:debian:x86-64:
+  extends: .release-programs-linux
+  variables:
+    REL_TARGET: debian-x86-64
+  image: debian:bookworm
+  tags: [linux, amd64, docker]
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-debian-x86-64"
+    paths: [dist/]
+    expire_in: 30 days
+
+# Debian x86 (i386, 32 bits). Pas d'émulation : un noyau x86-64 exécute
+# nativement un espace utilisateur 32 bits, l'image i386 tourne donc
+# telle quelle sur le runner amd64.
+release:programs:debian:x86:
+  extends: .release-programs-linux
+  variables:
+    REL_TARGET: debian-x86
+  image: i386/debian:bookworm
+  tags: [linux, amd64, docker]
+  allow_failure: true      # SBCL x86 32 bits : lane non encore validée
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-debian-x86"
+    paths: [dist/]
+    expire_in: 30 days
+
+# Debian arm64 — poseidon, sous émulation qemu-user (binfmt). SBCL arm64
+# est compilé AVEC les threads, donc bordeaux-threads l'accepte et la
+# construction passe sous qemu (contrairement à arm32, plus bas).
+release:programs:debian:arm64:
+  extends: .release-programs-linux
+  variables:
+    REL_TARGET: debian-arm64
+  image: $DEBIAN_ARM64_BASE
+  tags: [linux, arm64, qemu]
+  # Construction ÉMULÉE (qemu-user) : compter en heures, pas en
+  # minutes. Le défaut de GitLab est d'une heure, et la lane arm64 de
+  # la 1.9.1 s'est fait couper dessus en pleine compilation SBCL,
+  # après avoir déjà bâti libredwg. Le temps est dominé par le
+  # compilateur C sous émulation puis par save-lisp-and-die.
+  timeout: 3h
+  allow_failure: true      # émulée : lente, et le runner peut manquer
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-debian-arm64"
+    paths: [dist/]
+    expire_in: 30 days
+
+release:programs:ubuntu:x86-64:
+  extends: .release-programs-linux
+  variables:
+    REL_TARGET: ubuntu-x86-64
+  image: ubuntu:24.04
+  tags: [linux, amd64, docker]
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-ubuntu-x86-64"
+    paths: [dist/]
+    expire_in: 30 days
+
+release:programs:ubuntu:arm64:
+  extends: .release-programs-linux
+  variables:
+    REL_TARGET: ubuntu-arm64
+  image: $UBUNTU_ARM64_BASE
+  tags: [linux, arm64, qemu]
+  # Construction ÉMULÉE (qemu-user) : compter en heures, pas en
+  # minutes. Le défaut de GitLab est d'une heure, et la lane arm64 de
+  # la 1.9.1 s'est fait couper dessus en pleine compilation SBCL,
+  # après avoir déjà bâti libredwg. Le temps est dominé par le
+  # compilateur C sous émulation puis par save-lisp-and-die.
+  timeout: 3h
+  allow_failure: true      # émulée
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-ubuntu-arm64"
+    paths: [dist/]
+    expire_in: 30 days
+
+# Raspbian / arm32 (Raspberry-Pi). NE SE CONSTRUIT PAS SOUS QEMU, et pas
+# davantage avec le SBCL armhf de Debian : celui-ci est compilé SANS les
+# threads (sb-thread absent), et bordeaux-threads le refuse
+# (« This implementation is unsupported »). Il faut donc à la fois un
+# runner arm32 NATIF et un SBCL armhf construit avec les threads.
+# D'ici là : manuel, jamais bloquant.
+#
+# L'image est le Debian armhf officiel, et non une Raspbian : il n'y en
+# a pas d'officielle sur Docker Hub, et Raspberry Pi OS est un dérivé
+# de Debian armhf. L'étiquette de l'artefact reste `raspbian-arm32',
+# qui nomme la cible visée.
+release:programs:raspbian:arm32:
+  extends: .release-programs-linux
+  variables:
+    REL_TARGET: raspbian-arm32
+  image: $DEBIAN_ARMV7_BASE
+  tags: [linux, arm32, qemu]      # le seul runner arm32 enregistré (émulé)
+  # Construction ÉMULÉE (qemu-user) : compter en heures, pas en
+  # minutes. Le défaut de GitLab est d'une heure, et la lane arm64 de
+  # la 1.9.1 s'est fait couper dessus en pleine compilation SBCL,
+  # après avoir déjà bâti libredwg. Le temps est dominé par le
+  # compilateur C sous émulation puis par save-lisp-and-die.
+  timeout: 3h
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+      when: never
+    - when: manual
+      allow_failure: true
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-raspbian-arm32"
+    paths: [dist/]
+    expire_in: 30 days
+
+# macOS arm64 — runner shell (thalassa, intermittent). Le poste fournit
+# la chaîne d'outils (MacPorts : sbcl, cmake ; cc via Xcode) et
+# Quicklisp dans ~/quicklisp/.
+release:programs:macos:arm64:
+  extends: .release-rules
+  variables:
+    REL_TARGET: darwin-arm64
+  stage: release
+  tags: [macos, shell]
+  allow_failure: true      # runner intermittent
+  before_script:
+    - command -v sbcl cmake cc make git zip
+    - 'git clone --depth 1 --branch "$CLAUTOLISP_REF" "$CLAUTOLISP_GIT_URL" clautolisp-src'
+    - 'git -C clautolisp-src submodule update --init --recursive --depth 1'
+    - make -C clautolisp-src release-libraries
+    - mkdir -p "$CLAUTOLISP_PREFIX"
+    - 'for t in clautolisp-src/dist/clautolisp-*-libraries-*.tar.bz2 ; do tar -C "$CLAUTOLISP_PREFIX" -xjf "$t" ; done'
+    - 'test -f "$CLAUTOLISP_PREFIX/share/common-lisp/source/clautolisp/clautolisp.asd"'
+  script:
+    - 'make build-programs CLAUTOLISP_PREFIX="$CLAUTOLISP_PREFIX"'
+    - 'make release-programs CLAUTOLISP_PREFIX="$CLAUTOLISP_PREFIX"'
+    - ls -l dist/
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-darwin-arm64"
+    paths: [dist/]
+    expire_in: 30 days
+
+# Windows x86-64 — runner shell (exécuteur PowerShell), qui appelle le
+# GNU make et le bash de MSYS2 : le Makefile de dwg-identifier convertit
+# déjà les chemins MSYS en chemins Windows (cygpath -m) pour le SBCL
+# natif.
+#
+# Cette lane dépend des bibliothèques natives clautolisp pour Windows
+# (libredwg + shim), que clautolisp ne publie pas encore — sa propre
+# lane Windows est un stub. Elle est donc manuelle et non bloquante
+# jusqu'à ce que ce soit le cas ; sans le codec natif, dwg-identify se
+# construit et lit les DXF, mais pas les DWG.
+release:programs:windows:x86-64:
+  extends: .release-rules
+  variables:
+    REL_TARGET: windows-x86-64
+  stage: release
+  tags: [windows, shell]
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+      when: never
+    - when: manual
+      allow_failure: true
+  script:
+    - 'foreach ($t in @("sbcl","make","git","bash","cmake")) { $c = Get-Command $t -ErrorAction SilentlyContinue; if ($c) { Write-Host ("  {0}: {1}" -f $t, $c.Source) } else { Write-Host ("  {0}: ABSENT" -f $t) } }'
+    - 'bash -lc "git clone --depth 1 --branch $env:CLAUTOLISP_REF $env:CLAUTOLISP_GIT_URL clautolisp-src && git -C clautolisp-src submodule update --init --recursive --depth 1"'
+    - 'bash -lc "make -C clautolisp-src release-libraries"'
+    - 'bash -lc "mkdir -p \"$env:CLAUTOLISP_PREFIX\" && for t in clautolisp-src/dist/clautolisp-*-libraries-*.tar.bz2 ; do tar -C \"$env:CLAUTOLISP_PREFIX\" -xjf \"$t\" ; done"'
+    - 'bash -lc "make build-programs CLAUTOLISP_PREFIX=\"$env:CLAUTOLISP_PREFIX\" && make release-programs CLAUTOLISP_PREFIX=\"$env:CLAUTOLISP_PREFIX\""'
+    - 'Get-ChildItem dist'
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-windows-x86-64"
+    paths: [dist/]
+    expire_in: 30 days
+
+# --- collect : réunir les dist/ de toutes les lanes ------------------------
+#
+# Pur reconditionnement (aucune compilation) : ramasse les dist/ des
+# lanes qui ont abouti et les expose en un seul artefact téléchargeable,
+# celui à partir duquel la Release GitLab est publiée. Les lanes
+# optionnelles sont déclarées `optional: true' : une cible dont le
+# runner est absent ne bloque pas la collecte.
+# PAS de `needs' ici — c'est l'ORDRE DES ÉTAPES qui doit ordonner ce
+# job, et lui seul.
+#
+# Un `needs' qui nomme un job MANUEL non joué fait passer le dépendant
+# en `skipped', même déclaré `optional' : optional ne couvre que le cas
+# où le job est absent du pipeline, pas celui où il y figure sans avoir
+# été lancé. Les lanes raspbian et windows étant manuelles, la collecte
+# de la 1.9.1 a été sautée alors que six artefacts l'attendaient.
+#
+# En s'appuyant sur l'étape, la collecte part quand l'étape release est
+# terminée, et les jobs manuels non joués ne la retiennent pas.
+# `dependencies' ne fait que choisir les artefacts à rapatrier : il
+# n'ordonne rien, et un job absent y est sans effet.
+collect:release:
+  stage: collect
+  image: debian:bookworm
+  tags: [linux, amd64, docker]
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends make bzip2 zip
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+      when: never
+    - if: '$CI_COMMIT_TAG =~ /^release-[0-9]/'
+      when: on_success
+    - when: manual
+      allow_failure: true
+  dependencies:
+    - "release:portable"
+    - "release:programs:debian:x86-64"
+    - "release:programs:debian:x86"
+    - "release:programs:debian:arm64"
+    - "release:programs:ubuntu:x86-64"
+    - "release:programs:ubuntu:arm64"
+    - "release:programs:raspbian:arm32"
+    - "release:programs:macos:arm64"
+    - "release:programs:windows:x86-64"
+  script:
+    - ls -l dist/
+    - make collect-artefacts
+    - 'echo "--- artefacts de la release $CI_COMMIT_TAG ---"'
+    - 'ls dist/combined/ | sort'
+  artifacts:
+    name: "outils-autolisp-$CI_COMMIT_TAG-release"
+    paths: [dist/combined/]
+    expire_in: 90 days
