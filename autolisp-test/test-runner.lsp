@@ -738,6 +738,12 @@
 (defun fail (msg /)
   (t:fail msg))
 
+;; Omission demandée par le test : même interruption qu'un échec, avec
+;; l'étiquette skip ; le test est rapporté SKIP avec sa raison.
+(defun skip-test (reason /)
+  (t:trace "skip-test" reason)
+  (t:throw 'skip (if reason reason "")))
+
 (defun tu:is (condition msg)
   (if (not condition)
     (t:fail (if msg msg "is: condition is false"))
@@ -792,9 +798,15 @@
      (t:trace "t:call-thunk/call" "apply")
      (apply fn nil))))
 
-(defun t:run-test (suite-name test / name fn r em tag value prev-err)
+(defun t:run-test (suite-name test / name fn r em tag value prev-err skip)
   (setq name (car test))
   (setq fn   (cadr test))
+  (setq skip (t:skip-requested suite-name name))
+  (if skip
+    (list 'skip suite-name name skip)
+    (t:run-test-thunk suite-name name fn)))
+
+(defun t:run-test-thunk (suite-name name fn / r em tag value prev-err)
   (setq *t:throw-tag* nil)
   (setq *t:throw-value* nil)
   (setq *tu:last-error-msg* nil)
@@ -812,6 +824,8 @@
   (cond
     ((eq tag 'fail)
      (list 'fail suite-name name value))
+    ((eq tag 'skip)
+     (list 'skip suite-name name value))
     (tag
      (tu:report-error suite-name name "abort"
                       (vl-princ-to-string (list tag value)))
@@ -866,11 +880,33 @@
           ((eq kind 'fail) "FAIL ")
           ((eq kind 'error) "ERROR")
           ((eq kind 'abort) "ABORT")
+          ((eq kind 'skip) "SKIP ")
           (t "???? ")))
   (t:emit-out
     (strcat prefix " [" suite "] " name (t:result-message res))))
 
-(defun run-suite (suite-name / cell tests test total ok fail err abort res)
+;| @Global
+  Convertit un résultat du harnais en enregistrement JUnit du framework.
+  ABORT devient une erreur JUnit, avec l'étiquette et la valeur interrompues.
+  @Param res list: (STATUT SUITE NOM MESSAGE), STATUT valant ok, fail, error,
+                   skip ou abort
+  @Param secs real: durée du test en secondes
+  @Returns list: (STATUT SUITE NOM MESSAGE DURÉE) avec :ok, :fail, :error ou :skip
+|;
+(defun tu:junit-result (res secs / kind message)
+  (setq kind (car res))
+  (setq message (nth 3 res))
+  (list (cond ((eq kind 'ok) :ok)
+              ((eq kind 'fail) :fail)
+              ((eq kind 'skip) :skip)
+              (t :error))
+        (cadr res)
+        (caddr res)
+        (if message (vl-princ-to-string message) nil)
+        secs))
+
+(defun run-suite (suite-name / cell tests test total ok fail err abort skip res
+                               results start test-start)
   (setq cell (assoc suite-name *t:suites*))
   (if (null cell)
     (progn
@@ -883,25 +919,35 @@
       (setq fail 0)
       (setq err 0)
       (setq abort 0)
+      (setq skip 0)
+      (setq results nil)
+      (setq start (t:millisecs))
 
       (foreach test tests
         (setq total (1+ total))
+        (setq test-start (t:millisecs))
         (setq res (t:run-test suite-name test))
+        (setq results (cons (tu:junit-result res (t:elapsed test-start)) results))
         (t:print-result res)
         (cond
           ((eq (car res) 'ok)    (setq ok (1+ ok)))
           ((eq (car res) 'fail)  (setq fail (1+ fail)))
           ((eq (car res) 'error) (setq err (1+ err)))
+          ((eq (car res) 'skip)  (setq skip (1+ skip)))
           (t                     (setq abort (1+ abort)))))
 
       (t:emit-out (strcat "---- Suite [" suite-name "] ----"))
-      (t:emit-out (tu:summary-line total ok fail err abort))
+      (t:emit-out (tu:summary-line total ok fail err abort skip))
       (setq *t:last-total* (+ *t:last-total* total))
       (setq *t:last-ok* (+ *t:last-ok* ok))
       (setq *t:last-fail* (+ *t:last-fail* fail))
       (setq *t:last-error* (+ *t:last-error* err))
       (setq *t:last-abort* (+ *t:last-abort* abort))
-      (list 'suite suite-name 'total total 'ok ok 'fail fail 'error err 'abort abort))))
+      (setq *t:last-skip* (+ *t:last-skip* skip))
+      ;; Rapport JUnit, si AUTOLISP_TEST_JUNIT ou *t:junit-file* le demande.
+      (t:junit-record suite-name (reverse results) (t:elapsed start))
+      (list 'suite suite-name 'total total 'ok ok 'fail fail 'error err 'abort abort
+            'skip skip))))
 
 (defun run-all (/ s summaries)
   (setq *t:last-total* 0)
@@ -909,6 +955,8 @@
   (setq *t:last-fail* 0)
   (setq *t:last-error* 0)
   (setq *t:last-abort* 0)
+  (setq *t:last-skip* 0)
+  (setq *t:junit-suites* nil)
   (setq summaries nil)
   (foreach s *t:suites*
     (setq summaries (cons (run-suite (car s)) summaries)))
@@ -1106,10 +1154,11 @@
 (setq *tu:ok-count*    0)
 (setq *tu:fail-count*  0)
 (setq *tu:error-count* 0)
+(setq *tu:skip-count*  0)
 
 ;| @Global
   Enregistre le résultat JUnit d'un test exécuté par le script natif.
-  @Param status symbol: :ok, :fail ou :error
+  @Param status symbol: :ok, :fail, :error ou :skip
   @Param suite string: nom de la suite
   @Param name string: nom du test
   @Param message string | nil: diagnostic
@@ -1130,6 +1179,15 @@
   ;; vl-catch-all-apply : la pile est intacte, vl-bt produit donc un vrai
   ;; backtrace.
   (cond
+    ((eq *t:throw-tag* 'skip)
+     (setq *tu:skip-count* (1+ *tu:skip-count*))
+     (t:emit-out
+       (strcat "SKIP  ["
+               (if (boundp '*tu:current-suite*) *tu:current-suite* "")
+               "] "
+               (if (boundp '*tu:current-test*) *tu:current-test* "")
+               " -- "
+               (vl-princ-to-string *t:throw-value*))))
     ((eq *t:throw-tag* 'fail)
      (setq *tu:fail-count* (1+ *tu:fail-count*))
      (t:emit-out
@@ -1155,8 +1213,11 @@
        "error"
        msg)))
   (tu:junit-native-result
-    (if (eq *t:throw-tag* 'fail) :fail :error)
-    *tu:current-suite* *tu:current-test* msg)
+    (cond ((eq *t:throw-tag* 'fail) :fail)
+          ((eq *t:throw-tag* 'skip) :skip)
+          (t :error))
+    *tu:current-suite* *tu:current-test*
+    (if (eq *t:throw-tag* 'skip) (vl-princ-to-string *t:throw-value*) msg))
   nil)
 
 ;| @Global
@@ -1166,7 +1227,7 @@
   @Param test-name string: nom du test
   @Returns nil
 |;
-(defun C:RUN-NAMED (suite-name test-name / cell tests cur match fn *error*)
+(defun C:RUN-NAMED (suite-name test-name / cell tests cur match fn skip *error*)
   (setq *tu:junit-start* (t:millisecs))
   (setq cell (assoc suite-name *t:suites*))
   (cond
@@ -1189,6 +1250,12 @@
         (tu:report-error suite-name test-name "error"
                          "(test introuvable)")
         (tu:junit-native-result :error suite-name test-name "(test introuvable)"))
+       ((setq skip (t:skip-requested suite-name test-name))
+        ;; Désactivé par AUTOLISP_TEST_SKIP : rapporté sans être exécuté.
+        (setq *tu:total-count* (1+ *tu:total-count*))
+        (setq *tu:skip-count* (1+ *tu:skip-count*))
+        (t:emit-out (strcat "SKIP  [" suite-name "] " test-name " -- " skip))
+        (tu:junit-native-result :skip suite-name test-name skip))
        (t
         (setq fn (cadr match))
         (setq *tu:current-suite* suite-name)
@@ -1213,22 +1280,23 @@
   @Param abort int: nombre de tests interrompus
   @Returns string: bilan
 |;
-(defun tu:summary-line (total ok fail err abort)
+(defun tu:summary-line (total ok fail err abort skip)
   (strcat "Total: " (itoa total)
           "  OK: "    (itoa ok)
           "  FAIL: "  (itoa fail)
           "  ERROR: " (itoa err)
-          "  ABORT: " (itoa abort)))
+          "  ABORT: " (itoa abort)
+          "  SKIP: "  (itoa skip)))
 
 ;| @Global
   Bilan global, préfixé par *tu:project-name* quand il est défini.
   @Returns string: bilan global
 |;
-(defun tu:global-summary-line (total ok fail err abort)
+(defun tu:global-summary-line (total ok fail err abort skip)
   (strcat (if (and (boundp '*tu:project-name*) *tu:project-name*)
             (strcat "==== " *tu:project-name* " ==== ")
             "")
-          (tu:summary-line total ok fail err abort)))
+          (tu:summary-line total ok fail err abort skip)))
 
 ;| @Global
   Signale chaque échec de chargement mémorisé comme une erreur, aussi en JUnit.
@@ -1253,7 +1321,7 @@
   (setq *tu:error-count* (+ *tu:error-count* load-failures))
   (t:emit-out
     (tu:global-summary-line *tu:total-count* *tu:ok-count*
-                            *tu:fail-count* *tu:error-count* 0))
+                            *tu:fail-count* *tu:error-count* 0 *tu:skip-count*))
   (if (or (> *tu:fail-count* 0) (> *tu:error-count* 0))
     (tu:set-status 1)
     (tu:set-status 0))
@@ -1263,7 +1331,7 @@
   Exécute toutes les suites, écrit le bilan global et le statut. Un échec,
   une erreur, une interruption ou un échec de chargement rend le statut non nul.
 |;
-(defun C:MAIN (/ total ok fail err abort r load-failures *error*)
+(defun C:MAIN (/ total ok fail err abort skip r load-failures *error*)
   (setq *error*
     (lambda (msg)
       (if (and msg (wcmatch (strcase msg) "*QUIT*EXIT*ABORT*"))
@@ -1285,8 +1353,9 @@
   (setq fail *t:last-fail*)
   (setq err (+ *t:last-error* load-failures))
   (setq abort *t:last-abort*)
+  (setq skip *t:last-skip*)
 
-  (t:emit-out (tu:global-summary-line total ok fail err abort))
+  (t:emit-out (tu:global-summary-line total ok fail err abort skip))
   (if (or (vl-catch-all-error-p r) (> (+ fail err abort) 0))
     (tu:set-status 1)
     (tu:set-status 0))

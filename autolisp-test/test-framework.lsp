@@ -11,6 +11,12 @@
 (setq *t:last-ok* 0)
 (setq *t:last-fail* 0)
 (setq *t:last-error* 0)
+(setq *t:last-skip* 0)
+
+;; Tests à ne pas exécuter : motif wcmatch appliqué à "suite/nom", lu dans la
+;; variable d'environnement AUTOLISP_TEST_SKIP ou, à défaut, dans cette
+;; variable. Voir « Tests omis » plus bas.
+(setq *t:skip-tests* nil)
 
 ;; Résultats accumulés pour le rapport JUnit : liste, en ordre inverse, de
 ;; (NOM-DE-SUITE DURÉE-EN-SECONDES RÉSULTATS). Voir « Rapport JUnit » plus bas.
@@ -26,6 +32,7 @@
 (setq :ok    ':ok)
 (setq :fail  ':fail)
 (setq :error ':error)
+(setq :skip  ':skip)
 (setq :suite ':suite)
 (setq :total ':total)
 
@@ -164,6 +171,48 @@
                       (t:str tol)))))
   t)
 
+;; -----------------------------
+;; Tests omis
+;; -----------------------------
+
+;| @Global
+  Arrête le test courant sans l'avoir réussi ni échoué : il est rapporté
+  SKIP avec sa raison, compté à part et ne rend pas le statut non nul.
+  S'appelle dans le corps du test, au début pour une omission permanente
+  (cas manuel) ou sous condition (moteur ou ressource absents).
+  @Param reason string: raison de l'omission, affichée et rapportée
+|;
+(defun skip-test (reason)
+  (error (strcat "TEST-SKIP: " (if reason reason ""))))
+
+(defun t:skip-message-p (em)
+  (and em (wcmatch em "TEST-SKIP:*")))
+
+(defun t:skip-message-reason (em)
+  (if (> (strlen em) 11) (substr em 12) ""))
+
+(defun t:skip-pattern (/ v)
+  (setq v (getenv "AUTOLISP_TEST_SKIP"))
+  (cond
+    ((and v (/= v "")) v)
+    ((and *t:skip-tests* (/= *t:skip-tests* "")) *t:skip-tests*)
+    (t nil)))
+
+;| @Global
+  Indique si un test est désactivé par AUTOLISP_TEST_SKIP (ou *t:skip-tests*).
+  Le motif wcmatch porte sur "suite/nom" ; la virgule sépare plusieurs motifs.
+  @Param suite-name string: nom de la suite
+  @Param test-name string: nom du test
+  @Returns string | nil: raison de l'omission, ou nil si le test doit tourner
+|;
+(defun t:skip-requested (suite-name test-name / pattern)
+  (setq pattern (t:skip-pattern))
+  (if (and pattern
+           (wcmatch (strcat (if suite-name suite-name "") "/"
+                            (if test-name test-name ""))
+                    pattern))
+    "disabled by AUTOLISP_TEST_SKIP"))
+
 (defun signals-error (thunk msg / r)
   ;; thunk: (function (lambda () ...))
   ;; NB: pas de `let` ici — ce n'est pas de l'AutoLISP portable (indéfini
@@ -173,9 +222,15 @@
                     (t thunk)))
   (setq msg (if msg msg "signals-error: expected an error"))
   (setq r (vl-catch-all-apply thunk nil))
-  (if (vl-catch-all-error-p r)
-    t
-    (t:fail msg)))
+  (cond
+    ;; Une omission demandée dans le thunk n'est pas l'erreur attendue.
+    ((and (vl-catch-all-error-p r)
+          (t:skip-message-p (vl-catch-all-error-message r)))
+     (error (vl-catch-all-error-message r)))
+    ((vl-catch-all-error-p r)
+     t)
+    (t
+     (t:fail msg))))
 
 ;; -----------------------------
 ;; Exit status (portable)
@@ -199,16 +254,24 @@
 ;; Runner + report
 ;; -----------------------------
 
-(defun t:run-test (suite-name test / name fn r em is-fail start secs)
+(defun t:run-test (suite-name test / name fn r em is-fail start secs skip)
   (setq name (car test))
   (setq fn   (cadr test))
 
+  (setq skip (t:skip-requested suite-name name))
   (setq start (t:millisecs))
-  (setq r (vl-catch-all-apply fn nil))
+  (if (not skip)
+    (setq r (vl-catch-all-apply fn nil)))
   (setq secs (t:elapsed start))
 
   ;; Résultat : (STATUT SUITE NOM MESSAGE DURÉE-EN-SECONDES).
   (cond
+    (skip
+     (list :skip suite-name name skip secs))
+    ((and (vl-catch-all-error-p r)
+          (t:skip-message-p (vl-catch-all-error-message r)))
+     (list :skip suite-name name
+           (t:skip-message-reason (vl-catch-all-error-message r)) secs))
     ((vl-catch-all-error-p r)
      ;; distinguish FAIL (our t:fail uses error with prefix) from ERROR
      (setq em (vl-catch-all-error-message r))
@@ -232,10 +295,12 @@
      (t:emit-out (strcat "OK    [" suite "] " name)))
     ((eq status :fail)
      (t:emit-err (strcat "FAIL  [" suite "] " name " -- " msg)))
+    ((eq status :skip)
+     (t:emit-out (strcat "SKIP  [" suite "] " name " -- " msg)))
     (t
      (t:emit-err (strcat "ERROR [" suite "] " name " -- " msg)))))
 
-(defun run-suite (suite-name / cell tests test total ok fail err res results start)
+(defun run-suite (suite-name / cell tests test total ok fail err skip res results start)
   (setq cell (assoc suite-name *t:suites*))
   (if (null cell)
     (progn
@@ -247,6 +312,7 @@
       (setq ok 0)
       (setq fail 0)
       (setq err 0)
+      (setq skip 0)
       (setq results nil)
       (setq start (t:millisecs))
 
@@ -258,25 +324,29 @@
         (cond
           ((eq (car res) :ok)    (setq ok (1+ ok)))
           ((eq (car res) :fail)  (setq fail (1+ fail)))
+          ((eq (car res) :skip)  (setq skip (1+ skip)))
           (t                     (setq err (1+ err)))))
 
       (t:emit-out (strcat "---- Suite [" suite-name "] ----"))
       (t:emit-out (strcat "Total: " (itoa total)
                           "  OK: " (itoa ok)
                           "  FAIL: " (itoa fail)
-                          "  ERROR: " (itoa err)))
+                          "  ERROR: " (itoa err)
+                          "  SKIP: " (itoa skip)))
       (setq *t:last-total* (+ *t:last-total* total))
       (setq *t:last-ok* (+ *t:last-ok* ok))
       (setq *t:last-fail* (+ *t:last-fail* fail))
       (setq *t:last-error* (+ *t:last-error* err))
+      (setq *t:last-skip* (+ *t:last-skip* skip))
       (t:junit-record suite-name (reverse results) (t:elapsed start))
-      (list :suite suite-name :total total :ok ok :fail fail :error err))))
+      (list :suite suite-name :total total :ok ok :fail fail :error err :skip skip))))
 
 (defun run-all (/ s summaries)
   (setq *t:last-total* 0)
   (setq *t:last-ok* 0)
   (setq *t:last-fail* 0)
   (setq *t:last-error* 0)
+  (setq *t:last-skip* 0)
   (setq *t:junit-suites* nil)
   (setq summaries nil)
   (foreach s *t:suites*
@@ -361,9 +431,14 @@
                      (t:junit-attr "classname" suite)
                      (t:junit-attr "name" name)
                      (t:junit-attr "time" (t:junit-time (nth 4 res)))))
-  (if (eq status :ok)
-    (write-line (strcat head "/>") f)
-    (progn
+  (cond
+    ((eq status :ok)
+     (write-line (strcat head "/>") f))
+    ((eq status :skip)
+     (write-line (strcat head ">") f)
+     (write-line (strcat "      <skipped" (t:junit-attr "message" msg) "/>") f)
+     (write-line "    </testcase>" f))
+    (t
       (setq tag (if (eq status :fail) "failure" "error"))
       (write-line (strcat head ">") f)
       (write-line (strcat "      <" tag
@@ -423,7 +498,7 @@
   @Param path string: chemin du fichier JUnit
   @Returns string | nil: chemin écrit, ou nil si l'ouverture échoue
 |;
-(defun t:junit-write (path / f suites entry results res total fail err secs)
+(defun t:junit-write (path / f suites entry results res total fail err skip secs)
   (setq f (open path "w"))
   (if (null f)
     (progn
@@ -434,18 +509,21 @@
       (setq total 0)
       (setq fail 0)
       (setq err 0)
+      (setq skip 0)
       (setq secs 0.0)
       (foreach entry suites
         (setq results (caddr entry))
         (setq total (+ total (length results)))
         (setq fail  (+ fail (t:junit-count results :fail)))
         (setq err   (+ err  (t:junit-count results :error)))
+        (setq skip  (+ skip (t:junit-count results :skip)))
         (setq secs  (+ secs (cadr entry))))
       (write-line "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" f)
       (write-line (strcat "<testsuites"
                           (t:junit-attr "tests" (itoa total))
                           (t:junit-attr "failures" (itoa fail))
                           (t:junit-attr "errors" (itoa err))
+                          (t:junit-attr "skipped" (itoa skip))
                           (t:junit-attr "time" (t:junit-time secs))
                           ">")
                   f)
@@ -456,7 +534,7 @@
                             (t:junit-attr "tests" (itoa (length results)))
                             (t:junit-attr "failures" (itoa (t:junit-count results :fail)))
                             (t:junit-attr "errors" (itoa (t:junit-count results :error)))
-                            (t:junit-attr "skipped" "0")
+                            (t:junit-attr "skipped" (itoa (t:junit-count results :skip)))
                             (t:junit-attr "time" (t:junit-time (cadr entry)))
                             ">")
                     f)
@@ -469,8 +547,9 @@
 
 ;; Point d'entrée public pour les exécuteurs maison (qui n'appellent pas
 ;; run-suite) : RESULTS est une liste d'enregistrements
-;; (STATUT SUITE NOM MESSAGE DURÉE-EN-SECONDES), STATUT valant :ok, :fail ou
-;; :error. Ajoute la suite au rapport et le réécrit s'il est demandé.
+;; (STATUT SUITE NOM MESSAGE DURÉE-EN-SECONDES), STATUT valant :ok, :fail,
+;; :error ou :skip (MESSAGE est alors la raison de l'omission). Ajoute la
+;; suite au rapport et le réécrit s'il est demandé.
 (defun t:junit-record (suite-name results secs / path)
   (setq *t:junit-suites*
         (cons (list suite-name (if (numberp secs) secs 0.0) results)

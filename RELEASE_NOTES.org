@@ -2,6 +2,25 @@
 #+LANGUAGE: fr
 #+OPTIONS: toc:2 num:nil
 
+* 1.10.0
+
+Tests omis dans =autolisp-test=.
+
+- =(skip-test "raison")=, appelé dans le corps d'un test, l'arrête sans
+  le réussir ni l'échouer : il est rapporté =SKIP= avec sa raison. Il sert
+  aux cas qui restent manuels et aux omissions conditionnelles (moteur ou
+  ressource absents). =deftest= garde sa forme à deux arguments.
+- =AUTOLISP_TEST_SKIP= (ou =*t:skip-tests*=) désactive sans modifier le
+  source les tests dont ="suite/nom"= correspond au motif =wcmatch=.
+- Les tests omis sont comptés à part : =SKIP: N= est ajouté en fin de
+  bilan, =*t:last-skip*= porte leur total, le rapport JUnit les écrit
+  =<skipped>=, et ils ne rendent pas le statut non nul. Framework et
+  harnais (=C:MAIN=, =C:RUN-NAMED=) se comportent de la même façon.
+- Correction : le chemin =C:MAIN= du harnais =test-runner.lsp= écrit
+  désormais le rapport JUnit demandé par =AUTOLISP_TEST_JUNIT= ; son
+  =run-suite= n'enregistrait aucun résultat.
+- Vérification sans CAO : =python3 autolisp-test/tests/test_skip.py=.
+
 * 1.9.8
 
 Correction des résultats JUnit des tests lancés dans AutoCAD et BricsCAD.
