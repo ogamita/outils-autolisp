@@ -1,0 +1,585 @@
+#+TITLE: autolisp-test — points d'entrée d'exécution des tests (conception)
+#+LANGUAGE: fr
+#+OPTIONS: toc:2 num:t
+#+DATE: 2026-12-10
+
+* Statut
+
+Proposition de conception, non implémentée. Elle répond à deux demandes
+des utilisateurs :
+
+1. ranger les tests dans des répertoires (=tests/foo/b.lsp=,
+   =tests/bar/a.lsp=) et exécuter =make test-foo= pour charger et
+   exécuter tous les =tests/foo/*.lsp= ;
+2. exécuter une seule suite : =make test-suite SUITE=test-foo-suite1=
+   (fichier =tests/test-foo-suite1.lsp=) ou =make test-suite SUITE=foo/suite1=
+   (fichier =tests/foo/suite1.lsp=), qui ne charge et n'exécute que cette
+   suite.
+
+Dans les deux cas, il faut aussi charger les sources testées ; certains
+groupes (=test-epure=) déploient et chargent toute l'application avant
+les tests.
+
+Principe directeur : la complexité va dans autolisp-test (fichier make
+inclus, pilote shell, point d'entrée Lisp), le projet ne décrit que *ce
+qu'il teste* et *avec quel environnement*.
+
+Bases examinées : =autolisp-test/test-runner.lsp= (outils-autolisp
+1.10.0), =makefiles/common.mk=, le =Makefile= et =tests/= de schms
+(=develop=, bd2386bad), =dev/make/tests.mk= de schme (branche
+=fix-pb-chemins-windows-trace-contexte=, ad4385e8, la plus récente qui
+le contient), =outils-test-cad/= de run-forest-run (449cfd9).
+
+* Ce que le projet écrit
+
+** Arborescence
+
+Les deux dispositions coexistent ; un projet peut migrer groupe par
+groupe.
+
+#+begin_example
+tests/
+  _prelude.lsp              ; optionnel : réglages communs à tous les groupes
+  ;; --- groupe « en répertoire » (demande 1) ---
+  foo/
+    _prelude.lsp            ; environnement du groupe foo (sources, mocks…)
+    suite1.lsp              ; une suite = un fichier
+    suite2.lsp
+    lent/                   ; sous-groupe : make test-suite SUITE=foo/lent
+      _prelude.lsp          ; optionnel, s'ajoute à celui de foo
+      gros-dessin.lsp
+    _donnees/               ; « _ » : jamais pris pour des suites
+  ;; --- groupe « à plat » (disposition actuelle) ---
+  _prelude-unitaire.lsp     ; environnement du groupe unitaire
+  test-unitaire.lsp         ; manifeste (facultatif) : liste les suites
+  test-unitaire-bornage.lsp ; suite du groupe unitaire (préfixe test-unitaire-)
+  test-unitaire-voies.lsp
+#+end_example
+
+Ce qu'on *ne* trouve plus dans les fichiers du projet : le calcul de
+=*tu:repo-dir*= par =findfile=, le chargement du harnais, les sondes
+de chemins, la recherche d'outils-autolisp.
+
+Exemple de prélude de groupe (=tests/foo/_prelude.lsp=) :
+
+#+begin_src lisp
+;; Environnement du groupe foo : mocks puis sources testées.
+(tu:require "tests/mock-epure.lsp")
+(tu:load-project "src-vlx/schmsplus.prj" '(exclude "src-vlx/termine.lsp"))
+#+end_src
+
+Exemple de suite (=tests/foo/suite1.lsp=), inchangé par rapport à
+aujourd'hui :
+
+#+begin_src lisp
+(defsuite "foo-suite1")
+(deftest "addition" (lambda () (is-equal 4 (+ 2 2))))
+#+end_src
+
+** Makefile du projet
+
+#+begin_src makefile
+AUTOLISP_TEST_DIR     ?= ../outils-autolisp/autolisp-test
+AUTOLISP_TEST_GROUPS   = foo unitaire
+AUTOLISP_TEST_PROJECT  = MON-PROJET
+include $(AUTOLISP_TEST_DIR)/autolisp-test.mk
+#+end_src
+
+C'est tout pour un projet pur AutoLISP. Les autres réglages sont
+facultatifs (voir [[*Variables de configuration][Variables de configuration]]).
+
+** Commandes
+
+#+begin_src sh
+make test                                 # tous les groupes par défaut
+make test-foo                             # tests/foo/**/*.lsp
+make test-unitaire CAD=bricscad           # même groupe, autre moteur
+make test-suite SUITE=foo/suite1          # une seule suite
+make test-suite SUITE=test-unitaire-bornage
+make test-suite SUITE='foo/suite1 foo/lent'   # plusieurs sélecteurs
+make test-suite SUITE='foo/*-rapide'      # jokers
+make test-suite SUITE=foo/suite1 ONLY=foo-suite1/addition   # un seul deftest
+make test-list SUITE=foo                  # affiche la sélection, n'exécute rien
+make test-groups                          # liste les groupes déclarés
+make help                                 # aide du projet + section des tests
+#+end_src
+
+Le moteur n'apparaît jamais dans le nom de la cible : =CAD=
+(=clautolisp=, =bricscad=, =autocad=) et =VIA= (=alfe=, =direct=,
+=scr=, ou un lanceur fourni par un crochet, comme =native=) sont des
+variables.
+
+* Vocabulaire
+
+- Groupe :: ensemble de suites exécutées dans *un même processus* de
+  CAO, avec un même environnement. Cible =test-<groupe>=. Déclaré dans
+  =AUTOLISP_TEST_GROUPS=.
+- Fichier de suites :: un fichier =.lsp= de tests, qui contient un ou
+  plusieurs =defsuite= / =deftest=. C'est ce que désigne =SUITE==.
+- Suite (=defsuite=) :: au sens d'autolisp-test : le nom passé à
+  =defsuite=, utilisé par =C:RUN-NAMED= et dans le JUnit. Pour éviter
+  l'ambiguïté, =SUITE== désigne toujours un *fichier* (chemin relatif à
+  =tests/=, =.lsp= facultatif) ; =ONLY== filtre par nom de =defsuite=
+  (=ONLY=foo-suite1=) ou de test (=ONLY=foo-suite1/addition=).
+- Prélude :: fichier Lisp qui prépare l'environnement (mocks, sources,
+  application déployée). Il ne déclare aucun test. Nom commençant par
+  =_=.
+- Manifeste :: =tests/test-<groupe>.lsp=, disposition à plat seulement :
+  liste explicite des fichiers de suites du groupe, y compris hors de
+  =tests/= (=src-vlx/test-unitaire-module.lsp=). C'est l'ancien point
+  d'entrée, débarrassé de son en-tête et de son environnement.
+
+* Règles de résolution
+
+Elles sont déterministes et appliquées par *un seul* résolveur, le
+pilote shell (voir [[*Le pilote shell][Le pilote shell]]). Le Lisp reçoit une liste explicite
+de fichiers et ne fait aucune sélection.
+
+** Sélecteur =SUITE=
+
+Chaque sélecteur =s= (relatif à =tests/=, jokers =*= =?= =[...]=
+autorisés, un joker ne franchit pas =/=) est résolu ainsi :
+
+1. =tests/s/= est un répertoire : toutes les suites au-dessous,
+   récursivement, en ordre lexicographique (C), en ignorant tout
+   fichier ou répertoire dont le nom commence par =_=.
+2. =tests/s.lsp= existe dans un répertoire de groupe (=s= contient =/=) :
+   ce seul fichier.
+2b. sinon, =s.lsp= existe *relativement à la racine du dépôt* (suites
+   rangées près des sources, comme =src-vlx/test-unitaire-voies.lsp= dans
+   schms) : ce seul fichier ; son groupe se déduit de son nom de base
+   par la règle du point 3.
+3. =tests/s.lsp= existe à plat :
+   - si =s= est =test-<g>= pour un groupe déclaré =g=, c'est le
+     manifeste : même effet que =make test-<g>= ;
+   - sinon son groupe est le plus long =g= déclaré tel que =s= commence
+     par =test-<g>-= (=test-cad-activex-bornage= appartient à
+     =cad-activex=, pas à =cad=) ;
+   - aucun groupe ne correspond : seul =tests/_prelude.lsp= est chargé, et
+     le pilote l'annonce.
+4. Rien ne correspond : erreur, statut non nul (comme =tu:load-all=).
+
+Plusieurs sélecteurs sont regroupés par groupe ; *un processus par
+groupe*, dans l'ordre d'apparition, statut global = pire statut, un
+rapport JUnit par groupe. Deux groupes ne partagent jamais un processus
+(les mocks d'un groupe unitaire et l'application EPURE réelle ne doivent
+pas cohabiter).
+
+** Cible =test-<g>=
+
+- =tests/<g>/= existe : comme le sélecteur =<g>=.
+- sinon =tests/test-<g>.lsp= (manifeste) existe : ce fichier.
+- sinon : tous les =tests/test-<g>-*.lsp= qui appartiennent à =<g>=
+  selon la règle du plus long préfixe.
+- =tests/<g>/= et =tests/test-<g>.lsp= existent tous les deux : erreur
+  d'ambiguïté.
+
+** Préludes chargés
+
+Pour un fichier de suites, dans cet ordre, chacun au plus une fois par
+processus :
+
+1. =tests/_prelude.lsp= ;
+2. groupe en répertoire : chaque =_prelude.lsp= de =tests/<g>/= jusqu'au
+   répertoire du fichier ; groupe à plat : =tests/_prelude-<g>.lsp=.
+
+Ainsi =SUITE=foo/lent/gros-dessin= charge =tests/_prelude.lsp=,
+=tests/foo/_prelude.lsp=, =tests/foo/lent/_prelude.lsp=, puis la suite,
+et rien d'autre.
+
+* Chargement des sources testées
+
+Le prélude répond à la question « charger les sources à tester » : c'est
+du Lisp ordinaire, avec les fonctions existantes (=tu:load=,
+=tu:load-all=, =tu:load-project=) et une nouvelle, =tu:require=, qui
+charge un fichier au plus une fois par processus. Un projet factorise
+ainsi un ensemble de sources commun à plusieurs groupes :
+
+#+begin_src lisp
+;; tests/_prelude-cad.lsp
+(tu:require "tests/_sources-noyau.lsp")   ; partagé avec unitaire
+(tu:load-introspection)
+#+end_src
+
+Les fichiers relais qui mêlent aujourd'hui sources et suites (dans
+schms, =src-vlx/test-unitaire-module.lsp= fait =(tu:load
+"src-vlx/test-sources-module.lsp")= puis =tu:load-all= des suites ;
+=export/test-unitaire-module.lsp= charge =export/erreurs.lsp= puis ses
+deux suites) se séparent ainsi : les chargements de sources passent dans
+le prélude du groupe, ou deviennent des =tu:require= ; les relais ne
+gardent que les =tu:load-test=. Avec =tu:require=, un relais non encore
+migré reste correct : la source qu'il demande est déjà chargée et n'est
+pas rechargée.
+
+Le cas « déployer puis charger toute l'application » se décompose en
+deux responsabilités distinctes :
+
+- *déployer / installer* : une étape hors du harnais. Soit un prérequis
+  make (=AUTOLISP_TEST_DEPS_<g>==, facultatif), soit, comme aujourd'hui
+  dans schms, une étape de CI : =test-epure-ci= appelle
+  =dev/scripts/ci/run-epure-tests.ps1=, qui prépare l'application
+  installée et le profil puis rappelle make ;
+- *charger l'application* : l'environnement du groupe. Le prélude
+  =tests/epure/_prelude.lsp= reprend le contenu actuel de
+  =tests/initialiser-epure-natif.lsp= ; aucune source métier du checkout
+  n'est chargée, aucun mock non plus.
+
+Les suites restent indépendantes de la façon dont l'environnement est
+obtenu.
+
+** Variante : même suites, autre environnement (optionnelle)
+
+Les mêmes suites peuvent devoir tourner contre les sources du checkout
+(rapide, clautolisp) et contre l'application déployée (EPURE, CAO réelle).
+Option =ENV=<nom>= : le pilote remplace les préludes de groupe par
+=tests/_env-<nom>.lsp= (le prélude racine reste chargé). Exemple :
+=make test-suite SUITE=cad/sigfic ENV=epure CAD=autocad=. À ne retenir
+que si le besoin est confirmé (voir [[*Décisions à prendre][Décisions]]).
+
+* Machinerie cachée dans autolisp-test
+
+Trois pièces nouvelles, une par couche.
+
+** =autolisp-test.mk=
+
+Inclus par le Makefile du projet. Il :
+
+- génère une règle explicite =test-<g>= par groupe déclaré
+  (=$(foreach … $(eval …))=), avec ses prérequis =AUTOLISP_TEST_DEPS_<g>=
+  et sa déclaration =.PHONY:: test-<g>= ;
+- impose donc =.PHONY::= (deux-points doubles) au Makefile du projet et
+  à tout ce qu'il inclut : GNU Make refuse un Makefile où =.PHONY:= et
+  =.PHONY::= coexistent (« target file `.PHONY' has both : and ::
+  entries », arrêt à l'analyse, avant toute cible). schms emploie déjà
+  =.PHONY::= ; schme et les =makefiles/common.mk= d'outils-autolisp
+  emploient =.PHONY:= et devront être convertis en les adoptant ;
+- définit =test=, =test-suite=, =test-list=, =test-groups= ;
+- contribue à =make help= par une règle à deux-points doubles
+  (=.PHONY:: help= puis =help::=) qui affiche les groupes déclarés, les
+  cibles de test et les variables =CAD=, =VIA=, =SUITE=, =ONLY=. Le
+  projet ajoute ses propres sections par d'autres règles =help::=, avant
+  ou après l'=include= : make les exécute dans l'ordre du texte. Comme
+  pour =.PHONY::=, le projet ne doit jamais écrire =help:= (« target
+  file `help' has both : and :: entries ») ;
+- calcule le moteur effectif d'un groupe : =CAD= donné sur la ligne de
+  commande ou par l'environnement (=$(origin CAD)=), sinon
+  =AUTOLISP_TEST_CAD_<g>=, sinon =AUTOLISP_TEST_CAD= (défaut
+  =clautolisp=) ; idem pour =VIA= ;
+- calcule les options à partir de ce moteur *effectif* :
+  =AUTOLISP_TEST_OPTIONS_<g>_<cad>=, sinon =AUTOLISP_TEST_OPTIONS_<cad>=,
+  sinon la table de défauts ci-dessous. Les options ne contiennent pas
+  le sélecteur de moteur : le pilote ajoute =--clautolisp=, =--bricscad=
+  ou =--autocad= pour alfe, rien pour =direct=, et =--dwg= quand
+  =TU_DWG= est défini.
+  | moteur       | options par défaut                         |
+  |--------------+--------------------------------------------|
+  | =clautolisp= | =--host nihil --dialect $(CLAUTOLISP_DIALECT)= |
+  | =bricscad=   | =--mode batch=                             |
+  | =autocad=    | =--mode batch=                             |
+  Le mode par défaut dépend de la plate-forme et du moteur : =scr= pour
+  BricsCAD et AutoCAD sous Windows, =alfe= ailleurs (c'est le choix
+  actuel de schms) ;
+- accepte, pour un groupe à tiret, la forme soulignée des variables
+  (=AUTOLISP_TEST_OPTIONS_cad_activex_autocad=) : les variables de CI
+  GitLab n'admettent pas le tiret ;
+- n'a *aucune* recette shell de plus d'une ligne : chaque cible appelle
+  le pilote.
+
+Règles explicites générées plutôt qu'une règle à motif =test-%= : une
+cible =.PHONY= n'est jamais résolue par une règle à motif, et =test-%=
+entrerait en concurrence avec les cibles existantes des projets
+(=test-unitaire-bricscad-alfe=, =test-ci=…).
+
+Vérifié sur un Makefile d'essai avec GNU Make 3.81 (celui de macOS) et
+GNU Make 4.4.1 (MacPorts, =gmake=), avec des résultats identiques :
+génération par =eval= ; prérequis par groupe ; précédence de =CAD=
+(ligne de commande, environnement, défaut du groupe, défaut global) et
+options tirées du moteur effectif ; groupe à tiret (=cad-activex=), y
+compris avec la variable d'options passée par l'environnement ou la
+ligne de commande ; =.PHONY::= dans le fichier inclus et dans le
+projet ; exécution même si un fichier =test-foo= existe ; arrêt immédiat
+et explicite si le projet emploie =.PHONY:= ou =help:= ; sections de
+=help::= du projet (avant et après l'=include=) et d'autolisp-test
+affichées dans l'ordre du texte ;
+cohabitation avec une cible de projet =test-unitaire-bricscad-alfe=.
+Non vérifié : les make de Linux et de MSYS2, de la même branche 4.x.
+
+** Le pilote shell
+
+=autolisp-test/scripts/autolisp-test-run.sh= (bash, =LF=). Il reprend la
+logique aujourd'hui dupliquée dans les Makefiles de schms et de schme :
+
+- résolution des sélecteurs (règles ci-dessus) ; écrit
+  =<workdir>/selection.lsp= (liste explicite, chemins absolus) ;
+  =test-list= s'arrête là et l'affiche ;
+- répertoire de travail par groupe et moteur
+  (=tests/.autolisp-workdir/<g>-<cad>/=, surchargeable), fichiers =.out=,
+  =.err=, statut initialisé à 99, =errors.log= ;
+- =TRUSTEDPATHS= (checkout, workdir, outils-autolisp, chemins physiques,
+  suffixe =/...=), conversions =cygpath= sous MSYS2, =APPDATA= de
+  substitution pour clautolisp, chemins insensibles à la casse
+  (=AUTOLISP_TEST_CASE_INSENSITIVE=1=) ;
+- lancement selon =VIA= :
+  - =alfe= : =alfe -norc <options> -Esource <encodage> … -l run-tests.lsp
+    -x '(C:MAIN)' --quit= ;
+  - =direct= : =clautolisp --no-init …= (nécessaire pour =--dcl=, qu'alfe
+    ne relaie pas) ;
+  - =scr= : script CAO natif sous Windows, un =C:RUN-NAMED= par test,
+    surveillance du fichier de statut et délai =TEST_TIMEOUT= ;
+  - lanceur fourni par un crochet (=tu_launcher <nom> <fonction>=) : il
+    reçoit le dessin, le script =.scr= produit par le pilote, le workdir
+    et le délai. C'est la place de =native= de schms
+    (=outils-test-cad/lancer-natif.ps1= de run-forest-run, utilisé pour
+    EPURE sur AutoCAD et BricsCAD) ;
+- rejeu de la sortie des tests, console de la CAO déversée seulement en
+  cas d'échec, rapport JUnit =$(JUNIT_DIR)/<projet>-<g>-<cad>.xml=,
+  vérification qu'il existe et n'est pas vide ;
+- code de sortie : 0 seulement si le statut écrit par le harnais vaut 0
+  *et* que le moteur s'est terminé normalement. L'absence de statut n'est
+  jamais un succès.
+
+** Le point d'entrée Lisp
+
+=autolisp-test/run-tests.lsp=, chargé par =-l= (donc au premier niveau,
+pour qu'alfe normalise ses formes). Il reçoit tout du pilote par des
+=(setq …)= : =*tu:repo-dir*=, =*outils-autolisp-root*=,
+=*tu:project-name*=, fichiers de sortie et de statut. Il :
+
+1. charge =test-runner.lsp= ;
+2. charge =<workdir>/selection.lsp=, qui appelle
+   =(tu:run-selection '((prelude "…") (suite "…") …))= : préludes par
+   =tu:require=, suites et manifestes par =tu:load-test= ;
+3. laisse le pilote appeler =(C:MAIN)=, ou en mode =scr= écrire la liste
+   des tests.
+
+Plus aucun =findfile=, =*tu:self-override*= ni sonde de chemins : le
+pilote connaît tous les chemins et les transmet.
+
+** Mode =scr= : liste des tests
+
+Le mode =scr= exécute un =C:RUN-NAMED= par test, il doit donc connaître
+les tests avant de les lancer. Aujourd'hui, =dev/scripts/build/list-tests.sh=
+(schms) les retrouve par analyse statique des =tu:load*=, ce qui double
+la résolution des motifs en shell et en Lisp.
+
+Proposition : liste *dynamique*. Le premier script charge la sélection,
+puis =(tu:write-run-named-script "<workdir>/tests.scr")= écrit un
+=C:RUN-NAMED= par test réellement enregistré dans =*t:suites*=, suivi de
+=C:WRITE-SUMMARY= ; le premier script se termine par =_.SCRIPT= sur ce
+fichier. La liste est alors exactement celle des tests chargés.
+
+À vérifier sur AutoCAD et BricsCAD : enchaînement d'un script depuis un
+script. Repli : généraliser =list-tests.sh= dans autolisp-test, appliqué
+uniquement aux fichiers de =selection.lsp=.
+
+** Crochets et frontière avec run-forest-run
+
+Ce qui n'est pas générique passe par des crochets shell :
+=AUTOLISP_TEST_HOOKS= liste des fichiers bash que le pilote source, dans
+l'ordre. Chacun enregistre ses fonctions par phase :
+
+#+begin_src sh
+tu_on prepare  rfr_tu_prepare   # après création du workdir, avant lancement
+tu_on finish   rfr_tu_finish    # formes Lisp après (C:MAIN)
+tu_on check    rfr_tu_check     # après exécution ; un échec rend le run rouge
+#+end_src
+
+Le pilote exporte =TU_GROUP=, =TU_CAD=, =TU_VIA=, =TU_WORKDIR=,
+=TU_REPO=, =TU_JUNIT= et offre =tu_add_lisp -l fichier= / =tu_add_lisp
+-x forme= (avant la sélection), =tu_add_finish -x forme= et =TU_DWG= (le
+dessin à ouvrir ; par défaut copie de =AUTOLISP_TEST_DWT= dans le
+workdir).
+
+Frontière : autolisp-test ne connaît pas run-forest-run. C'est
+run-forest-run qui fournit =outils-test-cad/autolisp-test-hook.sh= :
+=rfr_cad_preparer= en =prepare= (=TU_DWG=$RFR_CAD_DWG=, ajout de
+=RFR_CAD_TRUST_ACTION=, =preparer.lsp=, =(rfr:cad-preparer nil)=),
+=(rfr:cad-restaurer)= en =finish=, =rfr_cad_junit_verifier= en =check=,
+et le lanceur =native= (=lancer-natif.ps1=). Les groupes en EPURE natif
+lui sont indiqués par =AUTOLISP_TEST_EPURE_GROUPS=.
+
+Le reste propre à un projet (chargeur .NET, =trace-contexte.sh=, clé de
+registre EPURE, contrôle des avertissements de dialecte de schme) va
+dans un crochet du projet, =dev/scripts/build/test-hook.sh=, au lieu
+d'un =define= make.
+
+* Ce qui migre de =tests/test-runner-commun.lsp=
+
+| Élément (schms)                                        | Devenir                                                       |
+|--------------------------------------------------------+---------------------------------------------------------------|
+| =*tu:project-name*=                                    | variable make =AUTOLISP_TEST_PROJECT=                         |
+| =tu:runner-env=, =tu:outils-root=, =tu:normalize-path= | pilote shell (le Lisp reçoit le chemin résolu)                |
+| =tu:source-load=, =tu:eval-source-stream=, =tu:load-file= | =test-runner.lsp= (voir ci-dessous)                        |
+| =t:run-test= / =run-suite= / =run-all= avec durées     | =test-runner.lsp=                                             |
+| =tu:junit-native-start= / =-record= / =-write=         | =test-runner.lsp=                                             |
+| =com_way=, mocks EPURE                                 | prélude du groupe qui en a besoin                             |
+
+Le fichier disparaît. Point relevé : =test-runner.lsp= définit
+=tu:source-form=, qui produit des appels à =tu:source-load=, mais
+=tu:source-load= n'est défini que dans le =test-runner-commun.lsp= de
+schms ; la paire doit être réunie dans autolisp-test.
+
+* Vérification sur schms : avant / après
+
+Avant : près de 500 lignes de Makefile consacrées aux tests (=define=
+=PREPARE_TEST_SCRIPT=, =CHECK_TEST_RESULT=, =RUN_TESTS_WITH_ALFE=,
+=RUN_TESTS_WITH_CLAUTOLISP=, une trentaine de cibles par groupe et par
+moteur), quatre points d'entrée Lisp avec en-tête de localisation,
+=test-runner-commun.lsp=, =list-tests.sh=.
+
+Après, partie make (moteurs et options repris du Makefile actuel ;
+=CLAUTOLISP_DIALECT= et =EPURE_BRICSCAD_MODE= restent définis par le
+projet) :
+
+#+begin_src makefile
+AUTOLISP_TEST_DIR       ?= ../outils-autolisp/autolisp-test
+AUTOLISP_TEST_PROJECT    = SCHMS+
+AUTOLISP_TEST_GROUPS     = unitaire cad cad-activex epure
+AUTOLISP_TEST_DEFAULT_GROUPS = unitaire cad cad-activex
+AUTOLISP_TEST_ENCODING   = WINDOWS-1252
+AUTOLISP_TEST_DWT        = DESSIN_PROTOTYPE_SCHMS.DWT
+AUTOLISP_TEST_HOOKS      = $(OUTILS_TEST_CAD_DIR)/autolisp-test-hook.sh
+AUTOLISP_TEST_EPURE_GROUPS = epure
+AUTOLISP_TEST_CASE_INSENSITIVE = 1
+
+# clautolisp : hôte cador partout ; cad et cad-activex sans alfe.
+AUTOLISP_TEST_OPTIONS_clautolisp          = --host cador --dialect $(CLAUTOLISP_DIALECT)
+AUTOLISP_TEST_OPTIONS_cad_clautolisp      = --host cador --dcl tui --dialect $(CLAUTOLISP_DIALECT)
+AUTOLISP_TEST_VIA_cad_clautolisp          = direct
+AUTOLISP_TEST_VIA_cad-activex_clautolisp  = direct
+AUTOLISP_TEST_OPTIONS_cad-activex_autocad = --mode automation
+
+# Groupe CAD complet selon la plate-forme (aujourd'hui : ifeq PLATFORM).
+ifneq ($(AUTOLISP_TEST_PLATFORM),linux)
+AUTOLISP_TEST_CAD_cad         = bricscad
+AUTOLISP_TEST_CAD_cad-activex = bricscad
+endif
+
+# EPURE : application installée (par run-epure-tests.ps1 en CI).
+AUTOLISP_TEST_OPTIONS_epure_autocad  = --mode automation --epure
+AUTOLISP_TEST_OPTIONS_epure_bricscad = --mode $(EPURE_BRICSCAD_MODE) --epure
+AUTOLISP_TEST_VIA_epure              = $(or $(EPURE_TEST_RUNNER),native)
+
+include $(AUTOLISP_TEST_DIR)/autolisp-test.mk
+#+end_src
+
+Une vingtaine de lignes, toutes déclaratives, contre près de 500. La
+cible =test-epure-ci= (PowerShell qui prépare l'installation et le
+profil puis rappelle make) reste dans le projet, inchangée.
+
+Partie Lisp :
+
+| Groupe        | Avant                                                                      | Après                                                                                                   |
+|---------------+----------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------|
+| =unitaire=    | =test-unitaire.lsp= : en-tête, harnais, mocks ; relais =*/test-unitaire-module.lsp= qui chargent sources et suites | =_prelude-unitaire.lsp= : mocks et sources (=tu:require=) ; =test-unitaire.lsp= et relais : =tu:load-test= seulement |
+| =cad=         | =test-cad.lsp= : idem ; dessin préparé par make                            | =_prelude-cad.lsp= ; =test-cad.lsp= = liste ; dessin par le crochet run-forest-run                      |
+| =cad-activex= | =test-cad-activex.lsp=                                                     | idem                                                                                                    |
+| =epure=       | =test-epure.lsp= + =initialiser-epure-natif.lsp=, sans mocks ni sources du checkout | =epure/_prelude.lsp= (initialisation native) ; =epure/chargement.lsp= (ex =test-epure-chargement.lsp=) |
+
+Demande 2 sur schms : =make test-suite SUITE=src-vlx/test-unitaire-voies=
+charge =_prelude-unitaire.lsp= (groupe déduit du nom) puis cette seule
+suite, grâce à la règle 2b.
+
+Chaque groupe garde son nom de cible (=make test-unitaire=, =make
+test-cad=, =make test-cad-activex=, =make test-epure=) ; les variantes
+=-bricscad=, =-autocad-alfe=, =-native=… deviennent =CAD== / =VIA==, et
+les anciens noms peuvent rester comme alias le temps de la transition.
+
+schme a la même structure (=dev/make/tests.mk=, mêmes groupes) et se
+réduit de la même façon ; ses particularités (chargeur .NET, traçage du
+contexte, avertissements de dialecte, clé de registre EPURE) passent
+dans son crochet. Préalable : passer ses =.PHONY:= en =.PHONY::=
+(=Makefile= et =dev/make/*.mk=).
+
+* Variables de configuration
+
+| Variable                           | Défaut                     | Rôle                                         |
+|------------------------------------+----------------------------+----------------------------------------------|
+| =AUTOLISP_TEST_DIR=                | (à poser par le projet)    | où se trouve =autolisp-test.mk=              |
+| =AUTOLISP_TEST_GROUPS=             | (obligatoire)              | groupes déclarés                             |
+| =AUTOLISP_TEST_DEFAULT_GROUPS=     | =AUTOLISP_TEST_GROUPS=     | groupes de =make test=                       |
+| =AUTOLISP_TEST_PROJECT=            | nom du répertoire          | libellé du bilan, nom du JUnit               |
+| =AUTOLISP_TEST_TESTS_DIR=          | =tests=                    | racine des sélecteurs                        |
+| =AUTOLISP_TEST_ENCODING=           | =UTF-8=                    | =-Esource= / =-Efile=                        |
+| =AUTOLISP_TEST_CAD=, =_CAD_<g>=    | =clautolisp=               | moteur                                       |
+| =AUTOLISP_TEST_VIA=, =_VIA_<g>[_<cad>]= | selon plate-forme     | =alfe=, =direct=, =scr=, lanceur de crochet  |
+| =AUTOLISP_TEST_PLATFORM=           | détectée                   | =windows=, =macos=, =linux= (lecture seule)  |
+| =AUTOLISP_TEST_OPTIONS_[<g>_]<cad>= | table de défauts          | options du moteur                            |
+| =AUTOLISP_TEST_DEPS_<g>=           | vide                       | prérequis make (déploiement…)                |
+| =AUTOLISP_TEST_DWT=                | vide                       | gabarit copié en =TU_DWG=                    |
+| =AUTOLISP_TEST_HOOKS=              | vide                       | crochets shell                               |
+| =CAD=, =VIA=, =SUITE=, =ONLY=, =SKIP= | —                       | ligne de commande                            |
+| =JUNIT_DIR=, =TEST_TIMEOUT=        | comme aujourd'hui          | rapport JUnit, délai du mode =scr=           |
+
+=SKIP= alimente =AUTOLISP_TEST_SKIP= (existant) ; =ONLY= alimente une
+nouvelle variable =AUTOLISP_TEST_ONLY=, symétrique, lue par =run-all= et
+le mode =scr=.
+
+* Localisation, installation, CI
+
+L'inclusion ne peut pas se localiser elle-même : la ligne
+=AUTOLISP_TEST_DIR ?= ../outils-autolisp/autolisp-test= reste dans le
+projet. Les cas :
+
+- checkout voisin : le défaut ci-dessus ;
+- installation : =AUTOLISP_TEST_DIR=$PREFIX/share/autolisp/autolisp-test= ;
+- CI : la variable est posée par le script de job, qui résout déjà les
+  variables suffixées par runner (=OUTILS_AUTOLISP_ROOT_WINDOWS_…=) ; make
+  ne refait pas cette résolution.
+
+Le pilote vérifie au démarrage que =test-runner.lsp= se trouve à côté de
+lui et échoue clairement sinon.
+
+Publication : =autolisp-test.mk=, =run-tests.lsp=, =test-runner.lsp= et
+=scripts/autolisp-test-run.sh= ne sont pas listés dans =autolisp-test.alpm=
+(ce ne sont pas des sources chargées par ALPM) ; le staging de la phase
+« libraries » du Makefile racine doit les copier explicitement sous
+=share/autolisp/autolisp-test/=.
+
+* Compatibilité et migration
+
+- Rien ne casse : un projet qui n'inclut pas =autolisp-test.mk= continue
+  comme aujourd'hui ; =C:MAIN=, =C:RUN-NAMED=, =tu:load*= sont inchangés.
+- Contraintes imposées au Makefile d'un projet qui l'inclut :
+  =.PHONY::= partout, jamais =.PHONY:= ; =help::=, jamais =help:=. La conversion est mécanique
+  (=perl -pi -e 's/^\.PHONY:(?!:)/.PHONY::/'= sur le Makefile et ses
+  inclusions ; =sed -i= n'a pas la même syntaxe sous macOS et sous GNU).
+- Un ancien point d'entrée complet peut servir de manifeste tel quel le
+  temps de la migration : le chargement de =test-runner.lsp= devient
+  idempotent (garde sur un symbole déjà défini).
+- Ordre de migration proposé : schms =unitaire= (le plus simple), puis
+  =cad=, puis =epure= ; schme ensuite.
+- Les sous-projets d'outils-autolisp gardent =makefiles/common.mk= ; les
+  faire converger est un travail séparé.
+
+* Travaux à prévoir dans autolisp-test
+
+1. =tu:require=, =tu:run-selection=, =AUTOLISP_TEST_ONLY=,
+   =tu:write-run-named-script= dans =test-runner.lsp= ; reprise de
+   =tu:source-load= et du JUnit avec durées depuis schms.
+2. =run-tests.lsp=.
+3. =scripts/autolisp-test-run.sh= et ses tests (résolution des
+   sélecteurs sur une arborescence d'exemple, sans CAO).
+4. =autolisp-test.mk= ; essai sous GNU Make 3.81 (macOS) et 4.x
+   (Linux, MSYS2).
+5. Documentation dans =autolisp-test--manual.org=.
+6. Côté run-forest-run : =outils-test-cad/autolisp-test-hook.sh=
+   (préparation, restauration, vérification JUnit, lanceur =native=).
+
+* Décisions à prendre
+
+1. Déclaration des groupes : liste explicite =AUTOLISP_TEST_GROUPS=
+   (proposé) ou détection automatique des sous-répertoires de =tests/= ?
+   La détection prendrait =tests/fixtures/=, =tests/jeux-integration/= et
+   =tests/validation/= de schms pour des groupes ; il faudrait une liste
+   d'exclusion, ce qui ne fait que déplacer la déclaration.
+2. Groupe d'un fichier à plat : règle du plus long préfixe =test-<g>-=
+   (proposée, sans configuration, conforme à la plupart des fichiers de
+   schme : =test-unitaire-*=, =test-cad-activex-*=) ou déclaration
+   explicite dans le fichier ? Des fichiers comme =test-bornage.lsp= ou
+   =test-ressources.lsp= n'appartiendraient à aucun groupe et devraient
+   être renommés ou rangés dans un répertoire de groupe.
+3. Mode =scr= : liste dynamique par script enchaîné (proposée, à
+   vérifier sur les deux CAO) ou analyse statique généralisée ?
+4. =ENV== (mêmes suites contre l'application déployée) : à faire
+   maintenant, plus tard, ou pas du tout ?
