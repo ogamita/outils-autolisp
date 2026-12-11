@@ -17,6 +17,7 @@ TESTS = \
 	tests/test_native_junit.py \
 	tests/test_skip.py \
 	tests/test_entry_points.py \
+	tests/test_ordre_chargement.py \
 	tests/test_projets_exemples.py
 
 .PHONY: test test-ci test-clautolisp test-entry-points test-projets-exemples

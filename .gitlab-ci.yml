@@ -137,6 +137,7 @@ linux:clautolisp:fabrik:
     - python3 autolisp-test/tests/test_native_junit.py
     - python3 autolisp-test/tests/test_fixtures.py
     - python3 autolisp-test/tests/test_entry_points.py
+    - python3 autolisp-test/tests/test_ordre_chargement.py
 
 linux:test-framework:
   extends: .linux-test-framework

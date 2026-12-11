@@ -62,14 +62,17 @@
   (princ s) (terpri)
   (t:write-line-to (t:path "ERRFILE") (vl-princ-to-string s)))
 
+;; Une nouvelle suite s'ajoute en FIN de *t:suites* : run-all exécute les
+;; suites dans l'ordre de leur premier enregistrement, c'est-à-dire l'ordre de
+;; chargement des fichiers (lexicographique pour tu:load-all et le pilote).
 (defun t:ensure-suite (name / cell)
   (setq cell (assoc name *t:suites*))
   (if cell
     cell
     (progn
       (setq *t:suites*
-            (cons (cons name nil)
-                  *t:suites*))
+            (append *t:suites*
+                    (list (cons name nil))))
       (assoc name *t:suites*))))
 
 (defun defsuite (name)

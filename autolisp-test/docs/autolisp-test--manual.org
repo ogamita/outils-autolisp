@@ -485,6 +485,36 @@ un seul appel du pilote pour tous les groupes par défaut.
 ne contient pas le test désigné n'échoue pas, mais l'ensemble des groupes
 doit en exécuter au moins un.
 
+** Ordre de chargement et d'exécution
+
+Les fichiers désignés par un motif ou par un répertoire sont chargés dans
+l'*ordre lexicographique de leurs chemins, comparés octet par octet*
+(ordre des codes de caractères, comme =LC_ALL=C=) : =10= précède =9=, les
+majuscules précèdent =_=, qui précède les minuscules. Cet ordre ne dépend
+ni de la locale ni du système de fichiers, dont l'énumération des
+répertoires n'a aucun ordre garanti et peut changer d'une fois à l'autre :
+il vient d'un tri explicite, =tu:glob= côté Lisp (donc =tu:load-all=) et
+=LC_ALL=C sort= côté pilote (groupes en répertoire, groupes à plat, motifs
+de =SUITE==).
+
+À l'exécution :
+
+- les suites s'exécutent dans l'ordre de leur premier enregistrement
+  (=defsuite= / =in-suite=), c'est-à-dire l'ordre de chargement des
+  fichiers ;
+- les tests d'une suite s'exécutent dans l'ordre de leurs =deftest= ;
+- les groupes d'une même commande s'exécutent dans l'ordre où ils
+  apparaissent dans la sélection, chacun dans son propre processus.
+
+Si des fichiers de tests doivent être chargés dans un autre ordre (une
+suite qui en prépare une autre, par exemple), ne pas compter sur leurs
+noms : les charger un par un, dans l'ordre voulu, avec =tu:load-test= dans
+un fichier de chargement (manifeste =tests/test-<g>.lsp=), comme le fait le
+projet d'exemple =test-gamma=. Mieux encore, rendre chaque suite
+indépendante de l'ordre.
+
+Ces règles sont vérifiées par =autolisp-test/tests/test_ordre_chargement.py=.
+
 ** Préludes : charger les sources testées
 
 Avant les suites, le pilote charge une fois chacun, dans cet ordre :
