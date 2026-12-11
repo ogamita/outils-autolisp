@@ -31,3 +31,6 @@ junit/
 
 # Executable Edward construit localement.
 edward/bin/*
+
+# Workdirs des tests lancés par autolisp-test.mk (journaux, statut).
+.autolisp-workdir/

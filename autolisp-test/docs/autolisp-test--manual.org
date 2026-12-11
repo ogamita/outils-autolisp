@@ -456,6 +456,11 @@ Un groupe =<g>= est, au choix :
 - des fichiers à plat =tests/test-<g>-*.lsp= : chaque fichier est une suite ;
   un fichier appartient au plus long groupe déclaré dont il porte le
   préfixe (=test-cad-activex-doc.lsp= va dans =cad-activex=, pas dans =cad=) ;
+- les suites que nomme =AUTOLISP_TEST_SUITES_<g>= : sélecteurs relatifs
+  au dépôt, motifs admis, =.lsp= facultatif ; par exemple des fichiers de
+  tests rangés à côté des sources :
+  =AUTOLISP_TEST_SUITES_unitaire = src/test-objet src/test-pilote= ; un
+  fichier ainsi nommé appartient à ce groupe, y compris pour =SUITE== ;
 - un manifeste =tests/test-<g>.lsp= : un ancien point d'entrée, qui charge
   lui-même ses sources et ses suites ; il est exécuté tel quel, même s'il
   recharge =test-runner.lsp= ; il passe avant les autres suites du même
@@ -472,8 +477,13 @@ relatif à la racine du dépôt (=src-vlx/test-unitaire-voies=), ou un motif
 (=foo/[ab]*=). L'extension =.lsp= est facultative. Rien ne correspond :
 erreur.
 
-Un processus est lancé par groupe ; le code de sortie est non nul dès
-qu'un groupe échoue.
+Un processus est lancé par groupe ; tous les groupes s'exécutent, et le
+code de sortie est non nul dès qu'un groupe échoue. =make test= passe par
+un seul appel du pilote pour tous les groupes par défaut.
+
+=ONLY= sur plusieurs groupes (=make test ONLY=producteur=) : un groupe qui
+ne contient pas le test désigné n'échoue pas, mais l'ensemble des groupes
+doit en exécuter au moins un.
 
 ** Préludes : charger les sources testées
 
@@ -499,6 +509,8 @@ prérequis make : =AUTOLISP_TEST_DEPS_<g> = deploy=.
 | =VIA=                                    | mode, prioritaire                               |
 | =AUTOLISP_TEST_VIA=, =_VIA_<g>=, =_VIA_<cao>=, =_VIA_<g>_<cao>= | mode par défaut (=alfe=) |
 | =AUTOLISP_TEST_OPTIONS_<cao>=, =_OPTIONS_<g>_<cao>= | options du moteur, sans l'option qui choisit le moteur |
+| =AUTOLISP_TEST_SUITES_<g>=               | suites du groupe, ailleurs que sous =tests/= (sélecteurs relatifs au dépôt) |
+| =AUTOLISP_TEST_DEPS_<g>=                 | prérequis make du groupe (déploiement…)         |
 | =AUTOLISP_TEST_CLAUTOLISP_DIALECT=       | dialecte des options par défaut de clautolisp (=CLAUTOLISP_DIALECT=, sinon =strict=) |
 | =AUTOLISP_TEST_ENCODING=                 | encodage des sources (=-Esource=)               |
 | =AUTOLISP_TEST_DWT=                      | gabarit copié dans le workdir et ouvert (=--dwg=) |
@@ -542,6 +554,27 @@ et des variables =TU_GROUP=, =TU_CAD=, =TU_VIA=, =TU_WORKDIR=, =TU_REPO=,
 =AUTOLISP_TEST_ONLY= (ou =*tu:only-tests*=) restreint =C:MAIN= aux suites
 et tests désignés : =suite= ou =suite/test=, motifs =wcmatch=, séparés par
 des virgules. Un filtre qui ne retient aucun test est une erreur.
+
+** Projets d'exemple
+
+Trois projets à la racine d'outils-autolisp ont les mêmes modules (O objet,
+P producteur, C consommateur, D pilote) et les mêmes suites (une par module,
+plus l'intégration D -> {P, C} -> O), rangées de trois façons :
+
+| Projet       | Tests                                         | Chargement                                   |
+|--------------+-----------------------------------------------+----------------------------------------------|
+| =test-alpha= | =tests/unitaire/<module>.lsp=, =tests/integration/flux.lsp= | groupes en répertoire, =tests/_prelude.lsp= |
+| =test-beta=  | =tests/test-unitaire-<module>.lsp=, =tests/test-integration-flux.lsp= | =tests/test-tous.lsp= par motif (=tu:load-all=) |
+| =test-gamma= | =src/test-<module>.lsp= à côté des sources    | =tests/test-tous.lsp= fichier par fichier ; groupes par =AUTOLISP_TEST_SUITES_<g>= |
+
+Chaque =Makefile= rappelle ses commandes : =make test=, =make test-unitaire=,
+=make test-integration=, =make test-suite SUITE=…=, un cas seul avec
+=ONLY=suite/cas=.
+
+=make -C autolisp-test test-projets-exemples= (job CI
+=linux:test-projets-exemples=) leur fait exécuter leurs tests et vérifie,
+pour chaque façon de lancer, l'ensemble exact des cas exécutés ; une copie
+dont une source est cassée doit échouer.
 
 Tests du pilote et de l'inclusion : =python3 autolisp-test/tests/test_entry_points.py=,
 ou =make -C autolisp-test test=.

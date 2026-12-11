@@ -1,0 +1,30 @@
+#+TITLE: test-alpha — tests rangés par répertoire
+
+Projet d'exemple d'=autolisp-test= : quatre modules (=src/objet.lsp= O,
+=src/producteur.lsp= P, =src/consommateur.lsp= C, =src/pilote.lsp= D) et
+leurs tests.
+
+* Disposition
+
+#+begin_example
+tests/_prelude.lsp           charge les sources (tu:require)
+tests/unitaire/objet.lsp     suite « objet »
+tests/unitaire/producteur.lsp
+tests/unitaire/consommateur.lsp
+tests/unitaire/pilote.lsp
+tests/integration/flux.lsp   suite « integration » : D -> {P, C} -> O
+#+end_example
+
+Chaque répertoire de =tests/= est un groupe : =make test-unitaire=,
+=make test-integration=.
+
+* Commandes
+
+#+begin_src sh
+make test
+make test-unitaire
+make test-integration
+make test-suite SUITE=unitaire/objet
+make test-suite SUITE=unitaire/objet ONLY=objet/creation
+make test ONLY=producteur
+#+end_src

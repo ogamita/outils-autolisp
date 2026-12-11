@@ -524,6 +524,16 @@ dans son crochet. Préalable : passer ses =.PHONY:= en =.PHONY::=
   alfe du groupe (plafond dur par requête, selon =alfe --help=).
 - Un répertoire de groupe sans suite, ou un motif qui ne retient que des
   noms en =_=, est une erreur (pas de succès vide).
+- Ajout : =AUTOLISP_TEST_SUITES_<g>= nomme les suites d'un groupe hors de
+  =tests/= (tests rangés à côté des sources, projet =test-gamma=).
+- =make test= appelle le pilote une fois pour tous les groupes par défaut
+  (au lieu de dépendre des cibles =test-<g>=) : tous les groupes
+  s'exécutent même si l'un échoue, et =ONLY= vaut pour l'ensemble. Avec
+  plusieurs groupes, chaque processus tolère de ne rien retenir
+  (=AUTOLISP_TEST_ONLY_LENIENT=1=) et le pilote exige qu'au moins un test
+  ait été exécuté en tout.
+- Projets d'exemple =test-alpha=, =test-beta=, =test-gamma= et leur job
+  CI =linux:test-projets-exemples= (voir le manuel).
 - Les sous-projets d'outils-autolisp gardent =makefiles/common.mk=.
 - Vérification de compatibilité : le groupe =unitaire= de schms, lancé
   par cette inclusion depuis un Makefile d'essai hors du dépôt schms
