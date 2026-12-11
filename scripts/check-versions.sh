@@ -80,9 +80,12 @@ newest_of_series() {
 }
 
 # --- I1: release-* is a tag-only namespace ---------------------------
-stray=$(git for-each-ref --format='%(refname:short)' \
-            'refs/heads/release-*' 'refs/remotes/origin/release-*' \
-        | sed 's|^origin/||' | sort -u)
+# Full refnames stripped by position, not %(refname:short): a branch that
+# shares its name with a tag would come out as `heads/<name>' and miss
+# its exception.
+stray=$( { git for-each-ref --format='%(refname:lstrip=2)' 'refs/heads/release-*'
+           git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/release-*'
+         } | sort -u)
 excused=""
 unexcused=""
 for b in $stray; do

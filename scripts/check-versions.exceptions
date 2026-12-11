@@ -9,8 +9,8 @@
 
 # Branches de l'ancien nommage, dans l'espace release-* réservé aux tags
 # (I1).  Chacune est gelée sur le tag de release correspondant et
-# atteignable depuis master.
-branch release-1.0    25b7be76ddbc0b4f8d4f8e82009d99bb5a20407c
+# atteignable depuis master.  La branche release-1.0 a été supprimée le
+# 2026-12-11 : le tag release-1.0 garde son commit (25b7be76).
 branch release-1.1    d528b5b48e85b38fdcb7b3e171e20229af9f8423
 branch release-1.2    d34ae7697f8331a8bd9f191441e8a34e2d99bec5
 branch release-1.2.0  e5b5fd5b4d86a29c01a12d02b2596aec20a1349c
