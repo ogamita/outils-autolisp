@@ -9,7 +9,7 @@
   (function
     (lambda (/ c)
       (setq c (pilote-executer "lot" 3))
-      (is-equal 3 (consommateur-champ c "compte") "trois objets consommes")
+      (is-equal 3 (consommateur-champ c "compte") "trois objets consommés")
       (is-equal 60 (consommateur-champ c "total") "10 + 20 + 30")
       (is-equal '("lot-1" "lot-2" "lot-3") (consommateur-champ c "noms")
                 "noms dans l'ordre de production")

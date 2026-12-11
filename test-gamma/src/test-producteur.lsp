@@ -20,7 +20,7 @@
       (is-equal 3 (objet-id o) "identifiant")
       (is-equal "lot-3" (objet-nom o) "nom")
       (is-equal 30 (objet-valeur o) "valeur")
-      (is-equal 4 (producteur-suivant (cdr r)) "producteur avance"))))
+      (is-equal 4 (producteur-suivant (cdr r)) "producteur avancé"))))
 
 (deftest
   "produire-plusieurs"
@@ -31,6 +31,6 @@
       (foreach o (car r)
         (setq ids (cons (objet-id o) ids)))
       (is-equal '(1 2 3) (reverse ids) "identifiants dans l'ordre")
-      (is-equal 4 (producteur-suivant (cdr r)) "producteur avance de 3")
+      (is-equal 4 (producteur-suivant (cdr r)) "producteur avancé de 3")
       (is-equal nil (car (producteur-produire-n (producteur-creer "x" 1) 0))
-                "zero objet"))))
+                "zéro objet"))))

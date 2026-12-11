@@ -663,7 +663,12 @@ EOF
     local failed=
     if [ "$rc" -ne 0 ]; then tu_warn "$label : le moteur s'est terminé avec le code $rc"; failed=1; fi
     if [ "$status" != 0 ]; then tu_warn "$label : statut ${status:-absent}"; failed=1; fi
-    if [ -n "$TU_JUNIT" ] && [ ! -s "$TU_JUNIT" ]; then tu_warn "$label : rapport JUnit absent : $TU_JUNIT"; failed=1; fi
+    # Un groupe qui, sous ONLY tolérant, n'exécute aucun test n'écrit pas de
+    # rapport JUnit : ce n'est pas une erreur.
+    if [ -n "$TU_JUNIT" ] && [ ! -s "$TU_JUNIT" ] \
+       && ! { [ -n "${AUTOLISP_TEST_ONLY_LENIENT:-}" ] && [ "${n:-0}" -eq 0 ]; }; then
+        tu_warn "$label : rapport JUnit absent : $TU_JUNIT"; failed=1
+    fi
     for fn in ${HOOK_CHECK[@]+"${HOOK_CHECK[@]}"}; do
         "$fn" || { tu_warn "$label : crochet check $fn en échec"; failed=1; }
     done

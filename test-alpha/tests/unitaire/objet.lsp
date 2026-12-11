@@ -20,7 +20,7 @@
       (is (objet-p (objet-creer 1 "un" 10)) "un objet O")
       (is-not (objet-p nil) "nil")
       (is-not (objet-p '(1 2 3)) "liste de nombres")
-      (is-not (objet-p "O") "chaine")
+      (is-not (objet-p "O") "chaîne")
       (is-not (objet-p (list (cons "type" "P"))) "autre type"))))
 
 (deftest
@@ -30,8 +30,8 @@
       (setq o (objet-creer 1 "un" 10))
       (setq o2 (objet-modifier o "valeur" 11))
       (setq o3 (objet-modifier o "couleur" "rouge"))
-      (is-equal 11 (objet-valeur o2) "attribut existant modifie")
-      (is-equal 10 (objet-valeur o) "original inchange")
-      (is-equal "rouge" (objet-attribut o3 "couleur") "attribut ajoute")
-      (is-equal 5 (length o3) "ajoute a la fin")
+      (is-equal 11 (objet-valeur o2) "attribut existant modifié")
+      (is-equal 10 (objet-valeur o) "original inchangé")
+      (is-equal "rouge" (objet-attribut o3 "couleur") "attribut ajouté")
+      (is-equal 5 (length o3) "ajouté à la fin")
       (is (objet-p o3) "toujours un objet O"))))

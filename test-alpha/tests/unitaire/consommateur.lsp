@@ -30,6 +30,6 @@
       (setq c (consommateur-consommer-tous
                 (consommateur-creer)
                 (list "intrus" (objet-creer 1 "un" 10) 42)))
-      (is-equal 1 (consommateur-champ c "compte") "un objet accepte")
+      (is-equal 1 (consommateur-champ c "compte") "un objet accepté")
       (is-equal 10 (consommateur-champ c "total") "total")
       (is-equal 2 (consommateur-champ c "rejets") "deux rejets"))))

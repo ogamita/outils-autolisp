@@ -102,14 +102,19 @@ class ProjetExemple(unittest.TestCase):
         cls.tmp.cleanup()
 
     def make(self, *args, dossier=None):
+        """Lance make dans le projet tel qu'il est versionné : son Makefile
+        trouve autolisp-test par son propre AUTOLISP_TEST_DIR. Une copie hors
+        du dépôt (dossier=) reçoit le chemin d'autolisp-test."""
         commande = [MAKE, "-s", "-C", str(dossier or self.dossier),
-                    f"AUTOLISP_TEST_DIR={AUTOLISP_TEST}",
                     f"AUTOLISP_TEST_BASH={BASH}",
                     f"AUTOLISP_TEST_WORKDIR_ROOT={self.tmp.name}/workdir",
                     f"CLAUTOLISP={CLAUTOLISP}"]
+        if dossier:
+            commande.append(f"AUTOLISP_TEST_DIR={AUTOLISP_TEST}")
         if not ALFE:
             commande.append("VIA=direct")
-        return subprocess.run(commande + list(args), capture_output=True, text=True)
+        return subprocess.run(commande + list(args), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
 
     def executer(self, attendus, *args, processus=1):
         """Lance make, exige un succès et exactement les cas attendus, tous OK."""
@@ -153,6 +158,25 @@ class ProjetExemple(unittest.TestCase):
     def test_only_sans_correspondance(self):
         r = self.make("test", "ONLY=inexistant")
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        etats, _ = analyser(r.stdout)
+        if self.config["groupes_defaut"] > 1:
+            # Chaque groupe tolère de ne rien retenir ; le pilote refuse l'ensemble.
+            self.assertIn("ne retient aucun test dans aucun groupe", r.stderr)
+            self.assertEqual(etats, {}, r.stdout)
+        else:
+            # Un seul groupe : le harnais signale le filtre vide comme erreur.
+            self.assertIn("aucun test ne correspond a inexistant", r.stdout + r.stderr)
+            self.assertEqual(etats, {"ERROR": {("(chargement)", "(ONLY)")}}, r.stdout)
+
+    def test_only_et_junit(self):
+        """ONLY sur tous les groupes avec JUnit : un groupe sans test retenu
+        n'écrit pas de rapport, sans échec ; les autres écrivent le leur."""
+        junit = Path(self.tmp.name) / "junit-only"
+        self.executer(cas("producteur"), "test", "ONLY=producteur", f"JUNIT_DIR={junit}",
+                      processus=self.config["groupes_defaut"])
+        rapports = list(junit.glob("*.xml"))
+        self.assertEqual(sum(f.read_text(encoding="utf-8").count("<testcase") for f in rapports),
+                         len(cas("producteur")), rapports)
 
     def test_junit(self):
         junit = Path(self.tmp.name) / "junit"
