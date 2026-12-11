@@ -2,7 +2,7 @@
 #+LANGUAGE: fr
 #+OPTIONS: toc:2 num:nil
 
-* 1.11.1 (en préparation)
+* 1.12.0
 
 *Changement de comportement* : =run-all= exécute désormais les suites dans
 l'ordre de leur premier enregistrement (=defsuite= / =in-suite=), c'est-à-dire
@@ -35,6 +35,9 @@ Points d'entrée de tests pour les projets : =autolisp-test/autolisp-test.mk=.
 - Projets d'exemple =test-alpha= (tests par répertoire), =test-beta= (à plat,
   chargement par motif) et =test-gamma= (à côté des sources, chargement
   explicite), exercés par le job CI =linux:test-projets-exemples=.
+- CI : clautolisp est pris sur sa branche pointeur =version-2.4= (dernière
+  release 2.4.x) au lieu de =release-2.4.0= ; nouveau job
+  =linux:test-projets-exemples=.
 - Vérification sans CAO : =make -C autolisp-test test= (dont
   =test_entry_points.py=, =test_ordre_chargement.py=,
   =test_projets_exemples.py=).

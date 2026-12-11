@@ -5,8 +5,8 @@
 
 * Statut
 
-Implémentée sur la branche =autolisp-test-groupes-suites= (outils-autolisp
-1.11.1) ; plan dans =plan.org=, écarts dans la section « Écarts à
+Implémentée dans outils-autolisp 1.12.0 (branche
+=autolisp-test-groupes-suites=) ; plan dans =plan.org=, écarts dans la section « Écarts à
 l'implémentation » ci-dessous. Elle répond à deux demandes des
 utilisateurs :
 
