@@ -26,7 +26,10 @@
 # même cible ait des règles « : » et « :: ».
 #
 # Les variables par groupe (AUTOLISP_TEST_CAD_<g>, _VIA_<g>[_<cao>],
-# _OPTIONS_<g>_<cao>, _DEPS_<g>) doivent être posées AVANT l'include. Pour
+# _OPTIONS_<g>_<cao>, _DEPS_<g>, _SUITES_<g>) doivent être posées AVANT
+# l'include. AUTOLISP_TEST_SUITES_<g> donne explicitement les suites du
+# groupe (sélecteurs relatifs au dépôt, motifs admis), par exemple des
+# fichiers de tests rangés à côté des sources : src/test-*.lsp. Pour
 # un groupe à tiret, la forme soulignée est acceptée (cad_activex pour
 # cad-activex), car les variables de CI GitLab n'admettent pas le tiret.
 #
@@ -97,6 +100,7 @@ AUTOLISP_TEST_RUN = $(AUTOLISP_TEST_BASH) '$(AUTOLISP_TEST_DRIVER)' \
 	--tests-dir '$(AUTOLISP_TEST_TESTS_DIR)' \
 	--project '$(AUTOLISP_TEST_PROJECT)' \
 	$(foreach g,$(AUTOLISP_TEST_GROUPS),--group $(call tu-group-spec,$(g))) \
+	$(foreach g,$(AUTOLISP_TEST_GROUPS),$(if $(call tu-var,AUTOLISP_TEST_SUITES,$(g)),--group-suites '$(g)' '$(strip $(call tu-var,AUTOLISP_TEST_SUITES,$(g)))')) \
 	--default $(tu-default-spec) \
 	$(if $(AUTOLISP_TEST_ENCODING),--encoding '$(AUTOLISP_TEST_ENCODING)') \
 	$(if $(AUTOLISP_TEST_DWT),--dwt '$(AUTOLISP_TEST_DWT)') \
@@ -119,7 +123,10 @@ $(foreach g,$(AUTOLISP_TEST_GROUPS),$(eval $(call tu-group-rule,$(g))))
 
 .PHONY:: test test-suite test-list test-groups help
 
-test: $(addprefix test-,$(AUTOLISP_TEST_DEFAULT_GROUPS))
+# Un seul appel du pilote pour tous les groupes : chaque groupe s'exécute
+# même si un précédent échoue, et ONLY s'applique à l'ensemble des groupes.
+test: $(foreach g,$(AUTOLISP_TEST_DEFAULT_GROUPS),$(call tu-var,AUTOLISP_TEST_DEPS,$(g)))
+	@$(AUTOLISP_TEST_RUN) run $(foreach g,$(AUTOLISP_TEST_DEFAULT_GROUPS),'$(g)')
 
 test-suite:
 	@test -n '$(strip $(SUITE))' || { echo 'make test-suite : SUITE=... requis (ex. SUITE=foo/suite1)' >&2; exit 2; }

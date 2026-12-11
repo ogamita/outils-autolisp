@@ -845,9 +845,13 @@
         (if kept
           (setq suites (cons (cons (car cell) (reverse kept)) suites))))
       (setq *t:suites* (reverse suites))
+      ;; AUTOLISP_TEST_ONLY_LENIENT=1 (pilote, plusieurs groupes) : un groupe
+      ;; peut ne rien retenir ; le pilote vérifie l'ensemble des groupes.
       (if (null *t:suites*)
-        (tu:note-load-failure "(ONLY)"
-                              (strcat "aucun test ne correspond a " pattern)))))
+        (if (= (getenv "AUTOLISP_TEST_ONLY_LENIENT") "1")
+          (t:emit-out (strcat "[tu] ONLY: aucun test retenu dans ce groupe (" pattern ")"))
+          (tu:note-load-failure "(ONLY)"
+                                (strcat "aucun test ne correspond a " pattern))))))
   *t:suites*)
 
 ;; --- Exécution des tests ---------------------------------------------------

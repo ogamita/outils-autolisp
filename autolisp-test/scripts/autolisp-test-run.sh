@@ -15,7 +15,14 @@
 #   - un motif (* ? [...]) développé sous tests/, sinon sous la racine.
 # Les fichiers et répertoires dont le nom commence par « _ » ne sont jamais
 # des suites. Le groupe d'un fichier à plat test-G-X.lsp est le plus long
-# groupe déclaré G ; tests/test-G.lsp est le manifeste du groupe G.
+# groupe déclaré G ; tests/test-G.lsp est le manifeste du groupe G. Un groupe
+# déclaré avec --group-suites a exactement les suites que désignent ses
+# sélecteurs (relatifs au dépôt, motifs admis), par exemple des fichiers de
+# tests rangés à côté des sources ; un fichier désigné ainsi appartient à ce
+# groupe.
+#
+# ONLY sur plusieurs groupes : chaque groupe tolère de ne rien retenir, mais
+# l'ensemble doit retenir au moins un test.
 #
 # Options :
 #   --repo DIR              racine du projet (défaut : répertoire courant)
@@ -24,6 +31,8 @@
 #   --group G CAO MODE OPTS groupe déclaré, avec son moteur effectif, son mode
 #                           (alfe, direct, scr ou lanceur de crochet) et les
 #                           options du moteur (mots séparés par des espaces)
+#   --group-suites G SÉLS   suites du groupe G (sélecteurs séparés par des
+#                           espaces, relatifs au dépôt, .lsp facultatif)
 #   --default CAO MODE OPTS moteur des groupes non déclarés
 #   --encoding ENC          encodage des sources (-Esource)
 #   --dwt FICHIER           gabarit copié dans le workdir et ouvert (--dwg)
@@ -101,6 +110,8 @@ G_NAMES=()
 G_CADS=()
 G_VIAS=()
 G_OPTS=()
+GS_NAMES=()
+GS_SELS=()
 DEF_CAD=clautolisp
 DEF_VIA=alfe
 DEF_OPTS=
@@ -113,6 +124,9 @@ while [ $# -gt 0 ]; do
         --group)
             [ $# -ge 5 ] || tu_die "--group attend G CAO MODE OPTIONS"
             G_NAMES+=("$2"); G_CADS+=("$3"); G_VIAS+=("$4"); G_OPTS+=("$5"); shift 5 ;;
+        --group-suites)
+            [ $# -ge 3 ] || tu_die "--group-suites attend G SÉLECTEURS"
+            GS_NAMES+=("$2"); GS_SELS+=("$3"); shift 3 ;;
         --default)
             [ $# -ge 4 ] || tu_die "--default attend CAO MODE OPTIONS"
             DEF_CAD=$2; DEF_VIA=$3; DEF_OPTS=$4; shift 4 ;;
@@ -154,6 +168,32 @@ tu_group_index() {
     local i=0
     while [ $i -lt ${#G_NAMES[@]} ]; do
         if [ "${G_NAMES[$i]}" = "$1" ]; then printf '%s' $i; return 0; fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
+# Sélecteurs --group-suites d'un groupe, ou échec s'il n'en a pas.
+tu_group_suites() {
+    local i=0
+    while [ $i -lt ${#GS_NAMES[@]} ]; do
+        if [ "${GS_NAMES[$i]}" = "$1" ]; then printf '%s' "${GS_SELS[$i]}"; return 0; fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
+# Groupe --group-suites qui désigne un fichier (relatif au dépôt), ou échec.
+tu_group_of_file() {
+    local i=0 sel
+    while [ $i -lt ${#GS_NAMES[@]} ]; do
+        set -f
+        for sel in ${GS_SELS[$i]}; do
+            sel=${sel%.lsp}
+            # shellcheck disable=SC2254
+            case $1 in $sel.lsp) set +f; printf '%s' "${GS_NAMES[$i]}"; return 0 ;; esac
+        done
+        set +f
         i=$((i + 1))
     done
     return 1
@@ -207,6 +247,9 @@ tu_excluded() {
 tu_file_suite() {
     local relrepo=$1 base kind group gk
     base=$(basename "$relrepo" .lsp)
+    if group=$(tu_group_of_file "$relrepo"); then
+        tu_add "$group" suite "$relrepo"; return
+    fi
     case $relrepo in
         "$TESTS_DIR"/*/*)
             group=${relrepo#"$TESTS_DIR"/}; group=${group%%/*}
@@ -223,7 +266,25 @@ tu_file_suite() {
 }
 
 tu_resolve_group() {
-    local g=$1 f base gk found=
+    local g=$1 f base gk found= sels sel m
+    if sels=$(tu_group_suites "$g"); then
+        set -f
+        for sel in $sels; do
+            sel=${sel%.lsp}
+            set +f
+            shopt -s nullglob
+            for m in $(cd "$TU_REPO" && printf '%s\n' $sel.lsp | LC_ALL=C sort -u); do
+                tu_excluded "$m" && continue
+                [ -f "$TU_REPO/$m" ] || continue
+                tu_add "$g" suite "$m"; found=1
+            done
+            shopt -u nullglob
+            set -f
+        done
+        set +f
+        [ -n "$found" ] || tu_die "groupe $g : aucun fichier pour ses suites ($sels)"
+        return
+    fi
     if [ -d "$TESTS/$g" ] && [ -f "$TESTS/test-$g.lsp" ]; then
         tu_die "groupe $g ambigu : $TESTS_DIR/$g/ et $TESTS_DIR/test-$g.lsp existent tous les deux"
     fi
@@ -233,7 +294,10 @@ tu_resolve_group() {
     if [ -f "$TESTS/test-$g.lsp" ]; then
         tu_add "$g" manifest "$TESTS_DIR/test-$g.lsp"; return
     fi
-    for f in "$TESTS"/test-"$g"-*.lsp; do
+    # Ordre lexicographique des octets (LC_ALL=C), indépendant de la locale
+    # et identique à celui de tu:glob côté Lisp.
+    for f in $(cd "$TESTS" && printf '%s\n' test-"$g"-*.lsp | LC_ALL=C sort); do
+        f=$TESTS/$f
         [ -f "$f" ] || continue
         base=$(basename "$f" .lsp)
         gk=$(tu_flat_group "$base")
@@ -509,6 +573,9 @@ EOF
     [ -n "$CASE_INSENSITIVE" ] && { CLAUTOLISPCASEINSENSITIVEPATHS=1; export CLAUTOLISPCASEINSENSITIVEPATHS; }
     if [ -n "$TU_JUNIT" ]; then AUTOLISP_TEST_JUNIT=$(tu_native "$TU_JUNIT"); export AUTOLISP_TEST_JUNIT; fi
     if [ -n "$ONLY" ]; then AUTOLISP_TEST_ONLY=$ONLY; export AUTOLISP_TEST_ONLY; fi
+    if [ -n "$ONLY" ] && [ "$GROUP_COUNT" -gt 1 ]; then
+        AUTOLISP_TEST_ONLY_LENIENT=1; export AUTOLISP_TEST_ONLY_LENIENT
+    fi
     if [ -n "$SKIP" ]; then AUTOLISP_TEST_SKIP=$SKIP; export AUTOLISP_TEST_SKIP; fi
 
     printf '== %s : %s (%s) ; journaux : %s\n' "$label" "$TU_CAD" "$TU_VIA" "$TU_WORKDIR"
@@ -589,6 +656,9 @@ EOF
     esac
 
     [ -s "$OUT" ] && cat "$OUT"
+    local n
+    n=$(sed -n 's/^==== .* ==== Total: *\([0-9][0-9]*\).*/\1/p' "$OUT" 2>/dev/null | tail -1)
+    TOTAL_ALL=$((TOTAL_ALL + ${n:-0}))
     status=$(tr -d '[:space:]' <"$STATUS" 2>/dev/null)
     local failed=
     if [ "$rc" -ne 0 ]; then tu_warn "$label : le moteur s'est terminé avec le code $rc"; failed=1; fi
@@ -607,10 +677,16 @@ EOF
 }
 
 overall=0
+TOTAL_ALL=0
+GROUP_COUNT=$(printf '%s\n' "$GROUPS_ORDER" | grep -c .)
 while IFS= read -r group; do
     [ -n "$group" ] || continue
     tu_run_group "$group" || overall=1
 done <<EOF
 $GROUPS_ORDER
 EOF
+if [ -n "$ONLY" ] && [ "$GROUP_COUNT" -gt 1 ] && [ "$TOTAL_ALL" -eq 0 ]; then
+    tu_warn "ONLY=$ONLY ne retient aucun test dans aucun groupe"
+    overall=1
+fi
 exit $overall
