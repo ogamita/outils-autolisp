@@ -2,6 +2,14 @@
 #+LANGUAGE: fr
 #+OPTIONS: toc:2 num:nil
 
+* 1.12.2 (en préparation)
+
+- CI : le job =release:programs:windows:x86-64= appelle
+  =scripts/ci-release-programs-windows.sh= au lieu d'enchaîner des
+  =bash -lc "..."= dont PowerShell coupait les guillemets imbriqués. Le
+  script déballe les bibliothèques clautolisp livrées en =.zip= sous Windows
+  (comme les =.tar.bz2= ailleurs).
+
 * 1.12.1
 
 Correctif de la publication 1.12.0, dont les programmes Linux n'ont pas pu

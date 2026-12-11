@@ -560,11 +560,15 @@ release:programs:macos:arm64:
 # déjà les chemins MSYS en chemins Windows (cygpath -m) pour le SBCL
 # natif.
 #
-# Cette lane dépend des bibliothèques natives clautolisp pour Windows
-# (libredwg + shim), que clautolisp ne publie pas encore — sa propre
-# lane Windows est un stub. Elle est donc manuelle et non bloquante
-# jusqu'à ce que ce soit le cas ; sans le codec natif, dwg-identify se
-# construit et lit les DXF, mais pas les DWG.
+# Les commandes sont dans scripts/ci-release-programs-windows.sh : écrites
+# en ligne dans un `bash -lc "..."', elles imbriquaient des guillemets
+# que PowerShell ne sait pas échapper (`\"' n'y est pas un échappement),
+# et la commande arrivait coupée à bash (échec de la 1.12.0). Depuis
+# clautolisp 2.4, `make release-libraries' construit aussi sous Windows
+# libredwg et le shim natif, livrés en .zip, que le script déballe.
+#
+# La lane reste manuelle et non bloquante : le runner Windows est un
+# poste partagé, pas toujours disponible.
 release:programs:windows:x86-64:
   extends: .release-rules
   variables:
@@ -577,12 +581,10 @@ release:programs:windows:x86-64:
     - when: manual
       allow_failure: true
   script:
-    - 'foreach ($t in @("sbcl","make","git","bash","cmake")) { $c = Get-Command $t -ErrorAction SilentlyContinue; if ($c) { Write-Host ("  {0}: {1}" -f $t, $c.Source) } else { Write-Host ("  {0}: ABSENT" -f $t) } }'
-    - 'bash -lc "git clone --depth 1 --branch $env:CLAUTOLISP_REF $env:CLAUTOLISP_GIT_URL clautolisp-src && git -C clautolisp-src submodule update --init --recursive --depth 1"'
-    - 'bash -lc "make -C clautolisp-src release-libraries"'
-    - 'bash -lc "mkdir -p \"$env:CLAUTOLISP_PREFIX\" && for t in clautolisp-src/dist/clautolisp-*-libraries-*.tar.bz2 ; do tar -C \"$env:CLAUTOLISP_PREFIX\" -xjf \"$t\" ; done"'
-    - 'bash -lc "make build-programs CLAUTOLISP_PREFIX=\"$env:CLAUTOLISP_PREFIX\" && make release-programs CLAUTOLISP_PREFIX=\"$env:CLAUTOLISP_PREFIX\""'
-    - 'Get-ChildItem dist'
+    - 'Write-Host ("  bash: {0}" -f (Get-Command bash).Source)'
+    # bash -l pour le PATH MSYS2 (gcc de /mingw64) ; le répertoire
+    # courant est conservé, d'où le chemin relatif du script.
+    - 'bash -lc "bash scripts/ci-release-programs-windows.sh"; if ($LASTEXITCODE) { exit $LASTEXITCODE }'
   artifacts:
     name: "outils-autolisp-$CI_COMMIT_TAG-windows-x86-64"
     paths: [dist/]
