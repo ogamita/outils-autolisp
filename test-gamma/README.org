@@ -1,0 +1,33 @@
+#+TITLE: test-gamma — tests à côté des sources, chargement explicite
+
+Projet d'exemple d'=autolisp-test= : quatre modules (=src/objet.lsp= O,
+=src/producteur.lsp= P, =src/consommateur.lsp= C, =src/pilote.lsp= D) et
+leurs tests, rangés dans le même répertoire.
+
+* Disposition
+
+#+begin_example
+src/objet.lsp ... src/pilote.lsp   sources
+src/test-objet.lsp                 suite « objet »
+src/test-producteur.lsp
+src/test-consommateur.lsp
+src/test-pilote.lsp
+src/test-integration.lsp           suite « integration » : D -> {P, C} -> O
+tests/_prelude.lsp                 charge chaque source (tu:require)
+tests/test-tous.lsp                fichier de chargement : chaque fichier de tests, nommément
+#+end_example
+
+Les groupes =unitaire= et =integration= nomment leurs suites dans le
+=Makefile= (=AUTOLISP_TEST_SUITES_unitaire=, =AUTOLISP_TEST_SUITES_integration=) ;
+le groupe =tous= exécute le fichier de chargement =tests/test-tous.lsp=.
+
+* Commandes
+
+#+begin_src sh
+make test
+make test-unitaire
+make test-integration
+make test-suite SUITE=src/test-objet
+make test-suite SUITE=src/test-objet ONLY=objet/creation
+make test ONLY=producteur
+#+end_src

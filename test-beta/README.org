@@ -1,0 +1,32 @@
+#+TITLE: test-beta — tests en fichiers à plat, chargement par motif
+
+Projet d'exemple d'=autolisp-test= : quatre modules (=src/objet.lsp= O,
+=src/producteur.lsp= P, =src/consommateur.lsp= C, =src/pilote.lsp= D) et
+leurs tests.
+
+* Disposition
+
+#+begin_example
+tests/_prelude.lsp                charge les sources : (tu:load-all "src/*.lsp" nil)
+tests/test-tous.lsp               fichier de chargement : tu:load-all par motif
+tests/test-unitaire-objet.lsp     suite « objet »
+tests/test-unitaire-producteur.lsp
+tests/test-unitaire-consommateur.lsp
+tests/test-unitaire-pilote.lsp
+tests/test-integration-flux.lsp   suite « integration » : D -> {P, C} -> O
+#+end_example
+
+Les groupes =unitaire= et =integration= se déduisent du préfixe des noms
+(=test-unitaire-*=, =test-integration-*=) ; le groupe =tous= exécute le
+fichier de chargement =tests/test-tous.lsp=.
+
+* Commandes
+
+#+begin_src sh
+make test
+make test-unitaire
+make test-integration
+make test-suite SUITE=test-unitaire-objet
+make test-suite SUITE=test-unitaire-objet ONLY=objet/creation
+make test ONLY=producteur
+#+end_src

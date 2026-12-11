@@ -226,6 +226,11 @@ stage-libraries: check-version-coherence  ## Dispose share/autolisp/<système>/ 
 	    [ -f "$$f" ] && install -m 644 "$$f" $(STAGE)/libraries/share/autolisp/$$s/ || true ; \
 	  done ; \
 	done
+	# Points d'entrée de tests d'autolisp-test : l'inclusion make et son
+	# pilote shell (run-tests.lsp et test-runner.lsp sont copiés ci-dessus).
+	install -m 644 autolisp-test/autolisp-test.mk $(STAGE)/libraries/share/autolisp/autolisp-test/
+	install -d $(STAGE)/libraries/share/autolisp/autolisp-test/scripts
+	install -m 755 autolisp-test/scripts/autolisp-test-run.sh $(STAGE)/libraries/share/autolisp/autolisp-test/scripts/
 	@$(call stage-manifest,$(STAGE)/libraries,libraries)
 	@echo "staged: $(STAGE)/libraries"
 

@@ -2,6 +2,46 @@
 #+LANGUAGE: fr
 #+OPTIONS: toc:2 num:nil
 
+* 1.12.0
+
+*Changement de comportement* : =run-all= exécute désormais les suites dans
+l'ordre de leur premier enregistrement (=defsuite= / =in-suite=), c'est-à-dire
+l'ordre de chargement des fichiers ; il les exécutait jusqu'ici de la dernière
+chargée à la première. Les tests d'une suite gardent l'ordre de leurs
+=deftest=. Un projet dont les suites dépendent de leur ordre d'exécution doit
+le vérifier (ou, mieux, rendre ses suites indépendantes de l'ordre).
+
+Points d'entrée de tests pour les projets : =autolisp-test/autolisp-test.mk=.
+
+- Le =Makefile= d'un projet déclare =AUTOLISP_TEST_GROUPS= puis inclut
+  =autolisp-test.mk= : cibles =test=, =test-<groupe>=,
+  =test-suite SUITE=…=, =test-list=, =test-groups= et section =help::=.
+- Un groupe est un répertoire =tests/<g>/=, des fichiers à plat
+  =tests/test-<g>-*.lsp= (plus long préfixe), un manifeste
+  =tests/test-<g>.lsp= (ancien point d'entrée, exécuté tel quel) ou les
+  suites que nomme =AUTOLISP_TEST_SUITES_<g>= (par exemple à côté des
+  sources). Les préludes =_prelude.lsp= chargent les sources testées.
+- =ONLY=suite[/test]= ne garde que les tests désignés (=AUTOLISP_TEST_ONLY=),
+  y compris sur plusieurs groupes ; =SKIP=, =JUNIT_DIR=, =CAD=, =VIA= (=alfe=
+  par défaut, =direct=, =scr= et lanceurs expérimentaux).
+- Pilote =autolisp-test/scripts/autolisp-test-run.sh= et point d'entrée Lisp
+  =run-tests.lsp= ; dans le harnais : =tu:require=, =tu:run-selection=,
+  =tu:write-run-named-script=.
+- Ordre de chargement des fichiers désignés par motif ou par répertoire :
+  ordre lexicographique des octets (=LC_ALL=C=), indépendant de la locale,
+  côté pilote comme côté =tu:glob=.
+- Un projet qui n'inclut pas =autolisp-test.mk= ne change pas ; un Makefile
+  qui l'inclut n'écrit que =.PHONY::= et =help::=.
+- Projets d'exemple =test-alpha= (tests par répertoire), =test-beta= (à plat,
+  chargement par motif) et =test-gamma= (à côté des sources, chargement
+  explicite), exercés par le job CI =linux:test-projets-exemples=.
+- CI : clautolisp est pris sur sa branche pointeur =version-2.4= (dernière
+  release 2.4.x) au lieu de =release-2.4.0= ; nouveau job
+  =linux:test-projets-exemples=.
+- Vérification sans CAO : =make -C autolisp-test test= (dont
+  =test_entry_points.py=, =test_ordre_chargement.py=,
+  =test_projets_exemples.py=).
+
 * 1.11.0
 
 Tests omis dans =autolisp-test=.

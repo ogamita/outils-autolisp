@@ -15,6 +15,9 @@
 ;;   - capture de (vl-bt) autour de chaque test, errors.log et marqueurs ;
 ;;   - points d'entrée C:MAIN (toutes les suites), C:RUN-NAMED (un test par
 ;;     appel) et C:WRITE-SUMMARY, écriture du statut.
+;;   - sélection résolue par le pilote scripts/autolisp-test-run.sh
+;;     (tu:run-selection, tu:require), filtre AUTOLISP_TEST_ONLY et script
+;;     CAO d'un C:RUN-NAMED par test (tu:write-run-named-script).
 ;;
 ;; Il ne charge aucune source applicative ni aucune suite de tests.
 ;;
@@ -703,6 +706,154 @@
   (tu:load-file entites)
   t)
 
+;; --- Sélection : préludes, suites et filtre ONLY ----------------------------
+;; Utilisé par le point d'entrée run-tests.lsp, que lance le pilote
+;; scripts/autolisp-test-run.sh. Le pilote résout la sélection (fichiers de
+;; suites et préludes) et l'écrit dans selection.lsp sous la forme d'un appel
+;; à tu:run-selection ; le Lisp ne fait aucune recherche de fichiers.
+
+;; Fichiers déjà chargés par tu:require (chemins absolus en majuscules).
+(setq *tu:required* nil)
+;; Le filtre ONLY n'est appliqué qu'une fois par processus.
+(setq *tu:only-applied* nil)
+
+;| @Global
+  Charge un fichier au plus une fois par processus. Les préludes et les
+  ensembles de sources partagés entre groupes passent par cette fonction.
+  @Param path string: chemin relatif à *tu:repo-dir*, ou absolu
+  @Returns string: path, que le fichier ait été chargé ou déjà présent
+|;
+(defun tu:require (path / key)
+  (setq key (strcase (vl-string-translate "\\" "/" (tu:path path))))
+  (if (member key *tu:required*)
+    path
+    (progn
+      (setq *tu:required* (cons key *tu:required*))
+      (tu:load path))))
+
+;| @Global
+  Nombre de tests enregistrés dans *t:suites*.
+  @Returns int: nombre de tests
+|;
+(defun tu:test-count (/ cell n)
+  (setq n 0)
+  (foreach cell *t:suites*
+    (setq n (+ n (length (cdr cell)))))
+  n)
+
+;| @Global
+  Réunit deux listes d'échecs de chargement. Un ancien point d'entrée chargé
+  comme manifeste recharge le harnais, ce qui remet *tu:load-failures* à nil :
+  les échecs mémorisés avant ce rechargement ne doivent pas être perdus.
+  @Param before list: échecs avant le chargement
+  @Param after list: échecs après le chargement
+  @Returns list: after, complété par les échecs de before qui y manquent
+|;
+(defun tu:merge-load-failures (before after / failure merged)
+  (setq merged after)
+  (foreach failure before
+    (if (not (member failure merged))
+      (setq merged (append merged (list failure)))))
+  merged)
+
+;| @Global
+  Charge une sélection résolue par le pilote, dans l'ordre : les préludes par
+  tu:require, les suites et les manifestes par tu:load-test. Avant un
+  manifeste, *tu:self-override* désigne ce fichier, comme l'attendent les
+  anciens points d'entrée. Une sélection qui ne charge aucun test est un
+  échec de chargement.
+  @Param entries list: liste de (TYPE CHEMIN), TYPE valant "prelude",
+                       "suite" ou "manifest", CHEMIN absolu ou relatif
+  @Returns int: nombre de tests chargés
+|;
+(defun tu:run-selection (entries / entry kind path before)
+  (setq *tu:selection* entries)
+  (foreach entry entries
+    (setq kind (car entry))
+    (setq path (cadr entry))
+    (setq before *tu:load-failures*)
+    (cond
+      ((= kind "prelude")
+       (tu:require path))
+      (t
+       (if (= kind "manifest")
+         (setq *tu:self-override* (tu:path path)))
+       (tu:load-test path)))
+    (setq *tu:load-failures*
+           (tu:merge-load-failures before *tu:load-failures*)))
+  (if (= (tu:test-count) 0)
+    (tu:note-load-failure "(selection)" "aucun test charge par la selection"))
+  (tu:test-count))
+
+;| @Global
+  Motif du filtre ONLY : AUTOLISP_TEST_ONLY, sinon *tu:only-tests*.
+  @Returns string | nil: motif, ou nil si aucun filtre n'est demandé
+|;
+(defun tu:only-pattern (/ v)
+  (setq v (getenv "AUTOLISP_TEST_ONLY"))
+  (cond
+    ((and v (/= v "")) v)
+    ((and (boundp '*tu:only-tests*) *tu:only-tests* (/= *tu:only-tests* ""))
+     *tu:only-tests*)
+    (t nil)))
+
+;| @Global
+  Découpe une chaîne selon un séparateur.
+  @Param text string: chaîne à découper
+  @Param sep string: séparateur non vide
+  @Returns string list: morceaux, dans l'ordre
+|;
+(defun tu:split-string (text sep / pos parts)
+  (setq parts nil)
+  (while (setq pos (vl-string-search sep text))
+    (setq parts (cons (substr text 1 pos) parts))
+    (setq text (substr text (+ pos 1 (strlen sep)))))
+  (reverse (cons text parts)))
+
+;| @Global
+  Motif wcmatch du filtre ONLY sur "suite/test". Un élément sans "/" désigne
+  toute une suite : "foo" devient "foo/*". La virgule sépare les éléments.
+  @Param pattern string: motif ONLY
+  @Returns string: motif wcmatch
+|;
+(defun tu:only-wcmatch (pattern / element out)
+  (setq out "")
+  (foreach element (tu:split-string pattern ",")
+    (if (not (vl-string-search "/" element))
+      (setq element (strcat element "/*")))
+    (setq out (if (= out "") element (strcat out "," element))))
+  out)
+
+;| @Global
+  Applique le filtre ONLY à *t:suites*, une seule fois par processus : ne
+  restent que les tests dont "suite/nom" correspond au motif. C:MAIN et
+  tu:write-run-named-script l'appellent ; sans motif, rien ne change. Un
+  filtre qui ne laisse aucun test est un échec de chargement.
+  @Returns list: *t:suites* filtré
+|;
+(defun tu:apply-only (/ pattern suites cell kept test)
+  (if (and (not *tu:only-applied*) (setq pattern (tu:only-pattern)))
+    (progn
+      (setq *tu:only-applied* t)
+      (setq pattern (tu:only-wcmatch pattern))
+      (setq suites nil)
+      (foreach cell *t:suites*
+        (setq kept nil)
+        (foreach test (cdr cell)
+          (if (wcmatch (strcat (car cell) "/" (car test)) pattern)
+            (setq kept (cons test kept))))
+        (if kept
+          (setq suites (cons (cons (car cell) (reverse kept)) suites))))
+      (setq *t:suites* (reverse suites))
+      ;; AUTOLISP_TEST_ONLY_LENIENT=1 (pilote, plusieurs groupes) : un groupe
+      ;; peut ne rien retenir ; le pilote vérifie l'ensemble des groupes.
+      (if (null *t:suites*)
+        (if (= (getenv "AUTOLISP_TEST_ONLY_LENIENT") "1")
+          (t:emit-out (strcat "[tu] ONLY: aucun test retenu dans ce groupe (" pattern ")"))
+          (tu:note-load-failure "(ONLY)"
+                                (strcat "aucun test ne correspond a " pattern))))))
+  *t:suites*)
+
 ;; --- Exécution des tests ---------------------------------------------------
 
 (setq *t:trace-tests* nil)
@@ -1360,6 +1511,8 @@
           (tu:set-status 1)))
       (princ "")))
 
+  ;; Filtre AUTOLISP_TEST_ONLY (sans effet s'il n'est pas demandé).
+  (tu:apply-only)
   (setq r (vl-catch-all-apply 'run-all nil))
   (if (vl-catch-all-error-p r)
     (progn
@@ -1379,6 +1532,54 @@
     (tu:set-status 1)
     (tu:set-status 0))
   (princ ""))
+
+;| @Global
+  Écrit une chaîne sous forme de littéral AutoLISP (guillemets, "\" et "\""
+  échappés).
+  @Param text string: chaîne
+  @Returns string: littéral
+|;
+(defun tu:lisp-string (text / i c out)
+  (setq out "")
+  (setq i 1)
+  (while (<= i (strlen text))
+    (setq c (substr text i 1))
+    (setq out (strcat out (cond ((= c "\\") "\\\\")
+                                ((= c "\"") "\\\"")
+                                (t c))))
+    (setq i (1+ i)))
+  (strcat "\"" out "\""))
+
+;| @Global
+  Écrit un script CAO qui exécute chaque test chargé par un appel
+  (C:RUN-NAMED suite test), dans l'ordre de run-all, puis (C:WRITE-SUMMARY)
+  et les lignes de fin fournies. Le filtre ONLY est appliqué d'abord. Mode
+  scr du pilote (expérimental) : la liste vient des tests réellement
+  chargés, sans analyse statique des fichiers.
+  @Param path string: fichier .scr à écrire
+  @Param trailer string list: lignes ajoutées après (C:WRITE-SUMMARY), ou nil
+  @Returns int | nil: nombre de tests écrits, nil si le fichier est inaccessible
+|;
+(defun tu:write-run-named-script (path trailer / f cell test n line)
+  (tu:apply-only)
+  (setq f (open path "w"))
+  (if (null f)
+    (progn
+      (tu:note-load-failure path "impossible d'ecrire le script")
+      nil)
+    (progn
+      (setq n 0)
+      (foreach cell *t:suites*
+        (foreach test (reverse (cdr cell))
+          (write-line (strcat "(C:RUN-NAMED " (tu:lisp-string (car cell))
+                              " " (tu:lisp-string (car test)) ")")
+                      f)
+          (setq n (1+ n))))
+      (write-line "(C:WRITE-SUMMARY)" f)
+      (foreach line trailer
+        (write-line line f))
+      (close f)
+      n)))
 
 ;| @Global
   Remplace les LOAD executables par le lecteur du harnais avant la normalisation

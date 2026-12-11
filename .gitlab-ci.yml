@@ -24,7 +24,9 @@ default:
 
 variables:
   GIT_SUBMODULE_STRATEGY: none
-  CLAUTOLISP_REF: "release-2.4.0"
+  # Branche pointeur version-2.4 de clautolisp (version-rules.md) : elle suit
+  # la dernière release 2.4.x, sans retoucher ce fichier à chaque release.
+  CLAUTOLISP_REF: "version-2.4"
   CLAUTOLISP_PREFIX: "$CI_PROJECT_DIR/.clautolisp"
   CLAUTOLISP_GIT_URL: "https://gitlab.com/ogamita/clautolisp.git"
 
@@ -136,6 +138,8 @@ linux:clautolisp:fabrik:
   script:
     - python3 autolisp-test/tests/test_native_junit.py
     - python3 autolisp-test/tests/test_fixtures.py
+    - python3 autolisp-test/tests/test_entry_points.py
+    - python3 autolisp-test/tests/test_ordre_chargement.py
 
 linux:test-framework:
   extends: .linux-test-framework
@@ -146,6 +150,33 @@ linux:test-framework:
 
 linux:test-framework:fabrik:
   extends: .linux-test-framework
+  needs: ["build:clautolisp:fabrik"]
+  rules:
+    - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
+
+# Projets d'exemple d'autolisp-test (test-alpha : tests par répertoire ;
+# test-beta : à plat, chargement par motif ; test-gamma : à côté des
+# sources, chargement explicite). Chacun exécute ses tests par son Makefile
+# (autolisp-test.mk, via alfe) ; le job vérifie les cas exécutés pour make
+# test, chaque groupe, chaque suite, un cas seul, ONLY, JUnit et une source
+# cassée.
+.linux-test-projets-exemples:
+  extends: .linux-test
+  before_script:
+    - !reference [.linux-test, before_script]
+    - apt-get install -y --no-install-recommends python3
+  script:
+    - make -C autolisp-test test-projets-exemples
+
+linux:test-projets-exemples:
+  extends: .linux-test-projets-exemples
+  tags: [linux, amd64, docker]
+  needs: ["build:clautolisp"]
+  rules:
+    - if: '$CI_SERVER_HOST != "fabrik.sncf.fr"'
+
+linux:test-projets-exemples:fabrik:
+  extends: .linux-test-projets-exemples
   needs: ["build:clautolisp:fabrik"]
   rules:
     - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'

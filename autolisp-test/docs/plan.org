@@ -1,0 +1,77 @@
+#+TITLE: autolisp-test — plan d'implémentation des points d'entrée
+#+LANGUAGE: fr
+#+DATE: 2026-12-11
+
+Mise en œuvre de [[file:autolisp-test--conception-points-entree.org][la conception des points d'entrée]],
+sur la branche =autolisp-test-groupes-suites= (outils-autolisp 1.11.1).
+
+* Contrainte : compatibilité
+
+- Projets qui n'adoptent pas =autolisp-test.mk= : comportement inchangé.
+  Les ajouts à =test-runner.lsp= sont additifs ; aucune garde
+  d'idempotence inconditionnelle (un second chargement remet toujours
+  suites et compteurs à zéro, comme aujourd'hui).
+- Projets qui l'adoptent : leur point d'entrée actuel
+  =tests/test-<g>.lsp= reste utilisable tel quel comme manifeste.
+- Références de non-régression, relevées avant toute modification et
+  rejouées après chaque modification du Lisp :
+  - =autolisp-test/tests/test_*.py= ;
+  - =make test-clautolisp= à la racine ;
+  - =make test-unitaire= dans schms (qui charge ce checkout).
+
+* Phases
+
+** 1. Lisp : =test-runner.lsp= et =run-tests.lsp=
+- =tu:require= : chargement unique par processus ;
+- =tu:run-selection= : préludes par =tu:require=, suites et manifestes par
+  =tu:load-test= ; =*tu:self-override*= pointé sur un manifeste, pour les
+  anciens points d'entrée ;
+- =AUTOLISP_TEST_ONLY= : élagage de =*t:suites*= après chargement
+  (couvre =C:MAIN=, l'écrivain de script et les runners redéfinis par
+  les projets) ; une sélection vide est une erreur ;
+- =tu:write-run-named-script= : un =C:RUN-NAMED= par test chargé ;
+- =run-tests.lsp= : vérifie les variables, charge le runner.
+Clôture : références vertes.
+
+** 2. Pilote =scripts/autolisp-test-run.sh=
+- bash 3.2 (macOS) ; résolution des sélecteurs ; =list= et =run= ;
+- workdir, statut 99, =TRUSTEDPATHS=, =cygpath=, =APPDATA= ;
+- modes =alfe= (défaut partout), =direct=, et, expérimentaux, =scr= et
+  lanceurs de crochet ;
+- crochets (=tu_on=, =tu_add_lisp=, =tu_add_finish=, =tu_launcher=) ;
+- JUnit, code de sortie (aucun faux succès).
+Clôture : tests de résolution.
+
+** 3. =autolisp-test.mk=
+- règles par groupe, =test=, =test-suite=, =test-list=, =test-groups=,
+  =help::= ; =.PHONY::= ; moteur effectif ; alias souligné des groupes
+  à tiret.
+Clôture : essais sous GNU Make 3.81 et 4.4.
+
+** 4. Tests automatiques
+=autolisp-test/tests/test_entry_points.py= : projet d'exemple
+(répertoires, sous-groupes, =_=, à plat, manifeste, préfixe le plus
+long, suite hors de =tests/=, ancien point d'entrée) ; résolution ;
+exécution clautolisp en =direct= et =alfe= avec les options par défaut ;
+=ONLY= ; échec propagé ; sélection vide en échec ; mode =scr= par un
+lanceur factice ; =make= et =gmake=. Ce qui manque à la machine est
+sauté, pas échoué.
+Clôture : test vert ; schms =unitaire= piloté par l'inclusion depuis un
+Makefile d'essai, même total que la référence.
+
+** 5. Livraison
+- staging de =autolisp-test.mk= et du pilote ; essai depuis l'arbre
+  staged ;
+- =.gitattributes= (=*.mk=), CI (nouveau test Python), =Makefile= de
+  autolisp-test ;
+- manuel, statut de la conception ; =make check-version-coherence=.
+
+* Hors périmètre de cette branche
+
+- =ENV== (non décidé) ;
+- crochet run-forest-run, migration de schms et de schme ;
+- =tu:source-load= : les préludes chargent par =tu:load= / =tu:require=,
+  pas par =load= ;
+- conversion de =makefiles/common.mk= en =.PHONY::= ;
+- validation de =scr= / =native= sur une vraie CAO (marqués
+  expérimentaux).

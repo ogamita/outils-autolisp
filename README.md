@@ -128,6 +128,16 @@ Documentation:
 
 Petit framework de tests AutoLISP avec suites, assertions et exécution agrégée via `run-suite` et `run-all`.
 
+Un projet peut confier ses cibles de test à `autolisp-test/autolisp-test.mk`
+(groupes, `make test-suite SUITE=…`, `ONLY=…`). Trois projets d'exemple
+montrent les dispositions possibles, avec les mêmes modules et suites :
+[`test-alpha`](test-alpha/README.org) (tests par répertoire),
+[`test-beta`](test-beta/README.org) (fichiers à plat, chargement par motif) et
+[`test-gamma`](test-gamma/README.org) (tests à côté des sources, chargement
+explicite). `make -C autolisp-test test-projets-exemples` (job CI
+`linux:test-projets-exemples`) leur fait exécuter leurs tests et vérifie les
+cas exécutés.
+
 Documentation: [autolisp-test/docs/autolisp-test.md](/Users/pjb/works/sncf-reseau/src/outils-autolisp/autolisp-test/docs/autolisp-test.md)
 
 ### `autolisp-macro`
