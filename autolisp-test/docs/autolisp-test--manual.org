@@ -406,3 +406,133 @@ La capture d'erreurs Lisp ne couvre pas l'arrêt du processus CAO. Le lanceur
 externe doit conserver sa restauration des ressources appartenant au job.
 
 Tests du contrat : =python3 autolisp-test/tests/test_fixtures.py=.
+
+* Points d'entrée des projets : =autolisp-test.mk=
+
+Un projet qui range ses tests sous =tests/= peut déléguer à autolisp-test
+ses cibles de test, sa sélection de suites et le lancement du moteur. La
+conception détaillée est dans =autolisp-test--conception-points-entree.org=.
+
+** Mise en place
+
+Le =Makefile= du projet déclare ses groupes *puis* inclut le fichier :
+
+#+begin_src makefile
+AUTOLISP_TEST_DIR    ?= ../outils-autolisp/autolisp-test
+AUTOLISP_TEST_GROUPS  = unitaire cad
+AUTOLISP_TEST_PROJECT = MONPROJET
+include $(AUTOLISP_TEST_DIR)/autolisp-test.mk
+#+end_src
+
+Depuis une installation : =AUTOLISP_TEST_DIR=$PREFIX/share/autolisp/autolisp-test=.
+
+Contrainte : un Makefile qui inclut =autolisp-test.mk= n'écrit que
+=.PHONY::= et =help::= (deux-points doubles) ; GNU Make refuse qu'une même
+cible ait des règles =:= et =::=. La conversion est mécanique :
+=perl -pi -e 's/^\.PHONY:(?!:)/.PHONY::/' Makefile=.
+
+** Cibles
+
+| Cible                        | Effet                                             |
+|------------------------------+---------------------------------------------------|
+| =make test=                  | groupes de =AUTOLISP_TEST_DEFAULT_GROUPS=         |
+| =make test-<g>=              | tout le groupe =<g>=                              |
+| =make test-suite SUITE=foo/a= | une ou plusieurs suites (fichiers), séparées par des espaces |
+| =make test-list [SUITE=…]=   | affiche la sélection résolue sans rien exécuter   |
+| =make test-groups=           | moteur, mode et options de chaque groupe          |
+| =make help=                  | aide ; le projet peut ajouter ses propres sections =help::= |
+
+** Groupes et suites
+
+Un groupe =<g>= est, au choix :
+
+- un répertoire =tests/<g>/= : chaque =.lsp= est une suite, récursivement ;
+- des fichiers à plat =tests/test-<g>-*.lsp= : chaque fichier est une suite ;
+  un fichier appartient au plus long groupe déclaré dont il porte le
+  préfixe (=test-cad-activex-doc.lsp= va dans =cad-activex=, pas dans =cad=) ;
+- un manifeste =tests/test-<g>.lsp= : un ancien point d'entrée, qui charge
+  lui-même ses sources et ses suites ; il est exécuté tel quel, même s'il
+  recharge =test-runner.lsp=.
+
+Un répertoire =tests/<g>/= et un manifeste =tests/test-<g>.lsp= ensemble
+sont refusés (groupe ambigu). Les fichiers et répertoires dont le nom
+commence par =_= ne sont jamais des suites (données, brouillons).
+
+=SUITE== accepte, dans l'ordre : un groupe, un répertoire sous =tests/=,
+un fichier sous =tests/= (=foo/a=, =test-unitaire-voies=), un fichier
+relatif à la racine du dépôt (=src-vlx/test-unitaire-voies=), ou un motif
+(=foo/[ab]*=). L'extension =.lsp= est facultative. Rien ne correspond :
+erreur.
+
+Un processus est lancé par groupe ; le code de sortie est non nul dès
+qu'un groupe échoue.
+
+** Préludes : charger les sources testées
+
+Avant les suites, le pilote charge une fois chacun, dans cet ordre :
+
+1. =tests/_prelude.lsp= (tous les groupes) ;
+2. pour un groupe en répertoire, =tests/<g>/_prelude.lsp= puis le
+   =_prelude.lsp= de chaque sous-répertoire jusqu'à celui de la suite ;
+   pour un groupe à plat, =tests/_prelude-<g>.lsp=.
+
+Un prélude charge les sources avec =tu:load=, =tu:load-all=,
+=tu:load-project= ou =tu:require= (chargement unique, même fichier demandé
+par plusieurs préludes). Pour un groupe qui teste l'application déployée,
+le prélude charge le chargeur de l'application, et le déploiement est un
+prérequis make : =AUTOLISP_TEST_DEPS_<g> = deploy=.
+
+** Moteur, mode et options
+
+| Variable                                 | Rôle                                            |
+|------------------------------------------+-------------------------------------------------|
+| =CAD=                                    | moteur, prioritaire (ligne de commande ou environnement) |
+| =AUTOLISP_TEST_CAD=, =AUTOLISP_TEST_CAD_<g>= | moteur par défaut, global et par groupe      |
+| =VIA=                                    | mode, prioritaire                               |
+| =AUTOLISP_TEST_VIA=, =_VIA_<g>=, =_VIA_<cao>=, =_VIA_<g>_<cao>= | mode par défaut (=alfe=) |
+| =AUTOLISP_TEST_OPTIONS_<cao>=, =_OPTIONS_<g>_<cao>= | options du moteur, sans l'option qui choisit le moteur |
+| =AUTOLISP_TEST_CLAUTOLISP_DIALECT=       | dialecte des options par défaut de clautolisp (=CLAUTOLISP_DIALECT=, sinon =strict=) |
+| =AUTOLISP_TEST_ENCODING=                 | encodage des sources (=-Esource=)               |
+| =AUTOLISP_TEST_DWT=                      | gabarit copié dans le workdir et ouvert (=--dwg=) |
+| =AUTOLISP_TEST_CASE_INSENSITIVE=         | =1= : =CLAUTOLISPCASEINSENSITIVEPATHS=1=        |
+| =AUTOLISP_TEST_WORKDIR_ROOT=             | racine des workdirs (=tests/.autolisp-workdir=) |
+| =ONLY=, =SKIP=                           | filtres =suite[/test]=, séparés par des virgules |
+| =JUNIT_DIR=                              | écrit =<dir>/<projet>-<g>-<cao>.xml=            |
+| =TEST_TIMEOUT=                           | délai des modes =scr= et lanceurs (600 s)       |
+
+Options par défaut : =--host nihil --dialect …= pour clautolisp,
+=--mode batch= pour BricsCAD et AutoCAD. Pour un groupe à tiret, la forme
+soulignée du nom est acceptée (=AUTOLISP_TEST_CAD_cad_activex=), car les
+variables de CI GitLab n'admettent pas le tiret.
+
+Modes :
+
+- =alfe= (défaut) : =alfe -norc --<cao> <options> … --quit= ;
+- =direct= : =clautolisp --no-init <options> …=, clautolisp seulement ;
+- =scr= (expérimental) : une première phase écrit un script CAO qui
+  enchaîne un =C:RUN-NAMED= par test, puis la CAO l'exécute ; la commande
+  CAO est donnée par =AUTOLISP_TEST_SCR_COMMAND=, où ={dwg}=, ={script}=
+  et ={workdir}= sont remplacés ;
+- un nom de lanceur défini par un crochet (=tu_launcher=, expérimental).
+
+Les journaux de chaque groupe (=selection.lsp=, =test.out=, =test.status=,
+=console.out=, =errors.log=) restent dans
+=tests/.autolisp-workdir/<g>-<cao>/= ; ce répertoire est à ignorer dans git.
+
+** Crochets
+
+=AUTOLISP_TEST_HOOKS= liste des fichiers bash sourcés par le pilote. Ils
+disposent de =tu_on prepare|check FONCTION=, =tu_add_lisp -l FICHIER=,
+=tu_add_lisp -x FORME=, =tu_add_finish -x FORME=, =tu_launcher NOM FONCTION=
+et des variables =TU_GROUP=, =TU_CAD=, =TU_VIA=, =TU_WORKDIR=, =TU_REPO=,
+=TU_JUNIT=, =TU_PROJECT=, =TU_OUTILS_ROOT= et =TU_DWG=. Un =prepare= ou un
+=check= qui échoue fait échouer le groupe.
+
+** Filtre =ONLY= côté Lisp
+
+=AUTOLISP_TEST_ONLY= (ou =*tu:only-tests*=) restreint =C:MAIN= aux suites
+et tests désignés : =suite= ou =suite/test=, motifs =wcmatch=, séparés par
+des virgules. Un filtre qui ne retient aucun test est une erreur.
+
+Tests du pilote et de l'inclusion : =python3 autolisp-test/tests/test_entry_points.py=,
+ou =make -C autolisp-test test=.

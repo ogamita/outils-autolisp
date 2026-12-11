@@ -5,8 +5,10 @@
 
 * Statut
 
-Proposition de conception, non implémentée. Elle répond à deux demandes
-des utilisateurs :
+Implémentée sur la branche =autolisp-test-groupes-suites= (outils-autolisp
+1.11.1) ; plan dans =plan.org=, écarts dans la section « Écarts à
+l'implémentation » ci-dessous. Elle répond à deux demandes des
+utilisateurs :
 
 1. ranger les tests dans des répertoires (=tests/foo/b.lsp=,
    =tests/bar/a.lsp=) et exécuter =make test-foo= pour charger et
@@ -25,7 +27,7 @@ inclus, pilote shell, point d'entrée Lisp), le projet ne décrit que *ce
 qu'il teste* et *avec quel environnement*.
 
 Bases examinées : =autolisp-test/test-runner.lsp= (outils-autolisp
-1.10.0), =makefiles/common.mk=, le =Makefile= et =tests/= de schms
+1.10.0, puis 1.11.1), =makefiles/common.mk=, le =Makefile= et =tests/= de schms
 (=develop=, bd2386bad), =dev/make/tests.mk= de schme (branche
 =fix-pb-chemins-windows-trace-contexte=, ad4385e8, la plus récente qui
 le contient), =outils-test-cad/= de run-forest-run (449cfd9).
@@ -491,6 +493,35 @@ contexte, avertissements de dialecte, clé de registre EPURE) passent
 dans son crochet. Préalable : passer ses =.PHONY:= en =.PHONY::=
 (=Makefile= et =dev/make/*.mk=).
 
+* Écarts à l'implémentation
+
+- Mode par défaut : =alfe= sur toutes les plates-formes (pas de choix
+  selon la plate-forme) ; =VIA=direct= reste disponible pour clautolisp.
+- Les modes =scr= et lanceurs de crochet sont *expérimentaux* : vérifiés
+  seulement avec un lanceur factice qui rejoue le script sous
+  clautolisp, pas sur BricsCAD ni AutoCAD. Le lanceur =native= de
+  run-forest-run (crochet =outils-test-cad/autolisp-test-hook.sh=) reste
+  à écrire.
+- Recharger =test-runner.lsp= depuis un ancien manifeste n'est pas rendu
+  idempotent par une garde : =tu:run-selection= fusionne après chaque
+  entrée les échecs de chargement d'avant et d'après, si bien qu'un
+  échec de prélude survit au rechargement. =*tu:required*= est en
+  revanche remis à zéro : un manifeste doit rester la dernière entrée
+  de son groupe (c'est le cas : un groupe à manifeste n'a pas d'autre
+  suite).
+- =AUTOLISP_TEST_ENCODING= n'a pas de défaut : sans valeur, le moteur
+  garde le sien.
+- =tu:source-load= et le JUnit natif de schms ne sont pas repris : le
+  JUnit avec durées existait déjà dans =test-runner.lsp=, et les préludes
+  chargent par =tu:load= / =tu:require=.
+- =ENV== (mêmes suites contre l'application déployée) est reporté.
+- Les sous-projets d'outils-autolisp gardent =makefiles/common.mk=.
+- Vérification de compatibilité : le groupe =unitaire= de schms, lancé
+  par cette inclusion depuis un Makefile d'essai hors du dépôt schms
+  (point d'entrée =tests/test-unitaire.lsp= utilisé comme manifeste,
+  sans modification), donne 274 tests OK sur 274, comme sa cible
+  =test-unitaire= ; =ONLY=sigfic= y restreint l'exécution à 4 tests.
+
 * Variables de configuration
 
 | Variable                           | Défaut                     | Rôle                                         |
@@ -500,9 +531,9 @@ dans son crochet. Préalable : passer ses =.PHONY:= en =.PHONY::=
 | =AUTOLISP_TEST_DEFAULT_GROUPS=     | =AUTOLISP_TEST_GROUPS=     | groupes de =make test=                       |
 | =AUTOLISP_TEST_PROJECT=            | nom du répertoire          | libellé du bilan, nom du JUnit               |
 | =AUTOLISP_TEST_TESTS_DIR=          | =tests=                    | racine des sélecteurs                        |
-| =AUTOLISP_TEST_ENCODING=           | =UTF-8=                    | =-Esource= / =-Efile=                        |
+| =AUTOLISP_TEST_ENCODING=           | (celui du moteur)          | =-Esource= / =-Efile=                        |
 | =AUTOLISP_TEST_CAD=, =_CAD_<g>=    | =clautolisp=               | moteur                                       |
-| =AUTOLISP_TEST_VIA=, =_VIA_<g>[_<cad>]= | selon plate-forme     | =alfe=, =direct=, =scr=, lanceur de crochet  |
+| =AUTOLISP_TEST_VIA=, =_VIA_<g>[_<cad>]= | =alfe=                | =alfe=, =direct=, =scr=, lanceur de crochet  |
 | =AUTOLISP_TEST_PLATFORM=           | détectée                   | =windows=, =macos=, =linux= (lecture seule)  |
 | =AUTOLISP_TEST_OPTIONS_[<g>_]<cad>= | table de défauts          | options du moteur                            |
 | =AUTOLISP_TEST_DEPS_<g>=           | vide                       | prérequis make (déploiement…)                |
