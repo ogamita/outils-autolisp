@@ -71,6 +71,8 @@ FICHIERS = {
         (princ)
         """),
     "legacy-suites/s.lsp": suite("legacy", ("ok", "(is t)")),
+    "src/test-legacy-extra.lsp": suite("legacy-extra", ("ok", "(is t)")),
+    "tests/vide/_seul.lsp": suite("jamais3", ("seul", "(is nil)")),
     "tests/_prelude-legacyko.lsp": '(tu:load "absent-pour-le-test.lsp")\n',
     "tests/test-legacyko.lsp": textwrap.dedent("""\
         (setq *tu:repo-dir* (vl-filename-directory (vl-filename-directory *tu:self-override*)))
@@ -114,7 +116,7 @@ FICHIERS = {
         .PHONY:: help
         help::
         \t@echo "Aide du projet DEMO"
-        AUTOLISP_TEST_GROUPS = foo unitaire cad cad-activex man legacy legacyko rouge crochet scr
+        AUTOLISP_TEST_GROUPS = foo unitaire cad cad-activex man legacy legacyko rouge crochet scr vide
         AUTOLISP_TEST_DEFAULT_GROUPS = foo unitaire
         AUTOLISP_TEST_PROJECT = DEMO
         AUTOLISP_TEST_HOOKS = hooks/crochet.sh
@@ -141,6 +143,8 @@ class EntryPoints(unittest.TestCase):
 
     def make(self, *args, make=None, env=None):
         commande = [make or MAKE, "-s", f"AUTOLISP_TEST_BASH={BASH}", *args]
+        if CLAUTOLISP:
+            commande.append(f"CLAUTOLISP={CLAUTOLISP}")
         return subprocess.run(commande, cwd=self.projet, capture_output=True, text=True,
                               env={**os.environ, **(env or {})})
 
@@ -191,6 +195,20 @@ class EntryPoints(unittest.TestCase):
         self.assertEqual([(g, p) for g, k, p in sel if k == "suite"], [
             ("foo", "tests/foo/a.lsp"), ("foo", "tests/foo/b.lsp"),
             ("cad", "tests/test-cad-entites.lsp")])
+        # Un motif n'échappe pas à l'exclusion des noms en « _ ».
+        sel, _ = self.selection("foo/*", make)
+        self.assertEqual([p for _, k, p in sel if k == "suite"], [
+            "tests/foo/a.lsp", "tests/foo/b.lsp", "tests/foo/lent/gros.lsp"])
+        # Manifeste et suite dans le même groupe : le manifeste d'abord.
+        sel, _ = self.selection("src/test-legacy-extra legacy", make)
+        self.assertEqual([(k, p) for _, k, p in sel], [
+            ("prelude", "tests/_prelude.lsp"),
+            ("manifest", "tests/test-legacy.lsp"),
+            ("suite", "src/test-legacy-extra.lsp")])
+        # Répertoire de groupe sans suite : erreur, pas de succès vide.
+        r = self.make("test-list", "SUITE=vide", make=make)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("aucune suite", r.stderr)
         # Rien ne correspond.
         r = self.make("test-list", "SUITE=inexistant", make=make)
         self.assertNotEqual(r.returncode, 0)
@@ -290,6 +308,28 @@ class EntryPoints(unittest.TestCase):
         r = self.make("test-legacyko", "VIA=direct")
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn("absent-pour-le-test.lsp", r.stdout)
+
+    @unittest.skipUnless(CLAUTOLISP, "clautolisp absent")
+    def test_manifeste_et_suite(self):
+        sortie = self.run_ok("test-suite", "SUITE=src/test-legacy-extra legacy", "VIA=direct")
+        self.assertIn("==== DEMO ==== Total: 2  OK: 2  FAIL: 0  ERROR: 0", sortie)
+
+    def test_groupe_vide(self):
+        r = self.make("test-vide", "VIA=direct")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("aucune suite", r.stderr)
+
+    @unittest.skipUnless(CLAUTOLISP, "clautolisp absent")
+    def test_skip(self):
+        sortie = self.run_ok("test-foo", "VIA=direct", "SKIP=foo-a/*")
+        self.assertIn("==== DEMO ==== Total: 4  OK: 2  FAIL: 0  ERROR: 0  ABORT: 0  SKIP: 2", sortie)
+
+    @unittest.skipUnless(CLAUTOLISP, "clautolisp absent")
+    def test_deux_groupes(self):
+        sortie = self.run_ok("test-suite", "SUITE=foo/b test-unitaire-bornage", "VIA=direct")
+        totaux = [l for l in sortie.splitlines() if l.startswith("==== DEMO ====")]
+        self.assertEqual(len(totaux), 2, sortie)
+        self.assertTrue(all("FAIL: 0  ERROR: 0" in t for t in totaux), totaux)
 
     @unittest.skipUnless(CLAUTOLISP, "clautolisp absent")
     def test_crochets(self):

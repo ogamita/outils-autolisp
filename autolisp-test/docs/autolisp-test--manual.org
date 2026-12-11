@@ -426,6 +426,12 @@ include $(AUTOLISP_TEST_DIR)/autolisp-test.mk
 
 Depuis une installation : =AUTOLISP_TEST_DIR=$PREFIX/share/autolisp/autolisp-test=.
 
+Les cibles =test=, =test-<g>=, =test-suite=, =test-list= et =test-groups=
+sont engendrées par l'inclusion : un projet qui adopte l'inclusion retire
+ses propres recettes de ces noms, ou ne déclare d'abord que les groupes
+dont l'ancienne cible a été retirée. Pour essayer sans toucher au
+=Makefile=, un fichier à part suffit : =make -f essai.mk test-list=.
+
 Contrainte : un Makefile qui inclut =autolisp-test.mk= n'écrit que
 =.PHONY::= et =help::= (deux-points doubles) ; GNU Make refuse qu'une même
 cible ait des règles =:= et =::=. La conversion est mécanique :
@@ -452,11 +458,13 @@ Un groupe =<g>= est, au choix :
   préfixe (=test-cad-activex-doc.lsp= va dans =cad-activex=, pas dans =cad=) ;
 - un manifeste =tests/test-<g>.lsp= : un ancien point d'entrée, qui charge
   lui-même ses sources et ses suites ; il est exécuté tel quel, même s'il
-  recharge =test-runner.lsp=.
+  recharge =test-runner.lsp= ; il passe avant les autres suites du même
+  groupe, que ce rechargement effacerait.
 
 Un répertoire =tests/<g>/= et un manifeste =tests/test-<g>.lsp= ensemble
 sont refusés (groupe ambigu). Les fichiers et répertoires dont le nom
-commence par =_= ne sont jamais des suites (données, brouillons).
+commence par =_= ne sont jamais des suites (données, brouillons), même
+désignés par un motif. Un répertoire sans suite est une erreur.
 
 =SUITE== accepte, dans l'ordre : un groupe, un répertoire sous =tests/=,
 un fichier sous =tests/= (=foo/a=, =test-unitaire-voies=), un fichier
@@ -496,9 +504,10 @@ prérequis make : =AUTOLISP_TEST_DEPS_<g> = deploy=.
 | =AUTOLISP_TEST_DWT=                      | gabarit copié dans le workdir et ouvert (=--dwg=) |
 | =AUTOLISP_TEST_CASE_INSENSITIVE=         | =1= : =CLAUTOLISPCASEINSENSITIVEPATHS=1=        |
 | =AUTOLISP_TEST_WORKDIR_ROOT=             | racine des workdirs (=tests/.autolisp-workdir=) |
-| =ONLY=, =SKIP=                           | filtres =suite[/test]=, séparés par des virgules |
+| =ONLY=                                   | ne garder que =suite= ou =suite/test= (motifs =wcmatch=, séparés par des virgules) |
+| =SKIP=                                   | omettre =suite/test= (motif =wcmatch= sur =suite/test= : =foo-a/*= pour une suite entière) |
 | =JUNIT_DIR=                              | écrit =<dir>/<projet>-<g>-<cao>.xml=            |
-| =TEST_TIMEOUT=                           | délai des modes =scr= et lanceurs (600 s)       |
+| =TEST_TIMEOUT=                           | délai des modes =scr= et lanceurs (600 s) ; en =alfe=, ajouter =--timeout N= aux options |
 
 Options par défaut : =--host nihil --dialect …= pour clautolisp,
 =--mode batch= pour BricsCAD et AutoCAD. Pour un groupe à tiret, la forme

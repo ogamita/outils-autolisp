@@ -183,15 +183,24 @@ tu_add() { RESOLVED="$RESOLVED$1	$2	$3
 "; }
 
 # Suites d'un répertoire de tests/ (chemin relatif à tests/), récursivement,
-# en ordre C, sans les fichiers ni répertoires préfixés par « _ ».
+# en ordre C, sans les fichiers ni répertoires préfixés par « _ » ou « . ».
+# Un répertoire sans suite est une erreur.
 tu_dir_suites() {
-    local rel=$1 group=${1%%/*} f
+    local rel=$1 group=${1%%/*} f n=0
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         tu_add "$group" suite "$TESTS_DIR/$f"
+        n=$((n + 1))
     done <<EOF
 $(cd "$TESTS" && find "$rel" -type f -name '*.lsp' | sed 's|^\./||' | grep -Ev '(^|/)[_.]' | LC_ALL=C sort)
 EOF
+    [ $n -gt 0 ] || tu_die "aucune suite dans $TESTS_DIR/$rel/ (les noms en _ sont exclus)"
+}
+
+# Vrai si un composant du chemin commence par « _ » ou « . ».
+tu_excluded() {
+    case /$1 in */_*|*/.*) return 0 ;; esac
+    return 1
 }
 
 # Fichier existant : chemin relatif au dépôt.
@@ -240,11 +249,14 @@ tu_resolve_selector() {
         *[\*\?\[]*)
             shopt -s nullglob
             for m in $(cd "$TESTS" && printf '%s\n' $s $s.lsp | LC_ALL=C sort -u); do
+                tu_excluded "$m" && continue
+                [ -d "$TESTS/$m" ] || [ "${m%.lsp}" != "$m" ] || continue
                 matched=1
                 if [ -d "$TESTS/$m" ]; then tu_dir_suites "$m"; else tu_file_suite "$TESTS_DIR/$m"; fi
             done
             if [ -z "$matched" ]; then
                 for m in $(cd "$TU_REPO" && printf '%s\n' $s.lsp | LC_ALL=C sort -u); do
+                    tu_excluded "$m" && continue
                     matched=1; tu_file_suite "$m"
                 done
             fi
@@ -299,7 +311,9 @@ tu_engine_of() {
     fi
 }
 
-# Sélection d'un groupe : lignes « type<TAB>chemin », préludes compris, sans doublon.
+# Sélection d'un groupe : lignes « type<TAB>chemin », préludes compris, sans
+# doublon. Les manifestes passent en tête : un ancien point d'entrée recharge
+# le harnais, ce qui vide la liste des suites déjà chargées.
 tu_group_selection() {
     local group=$1 g kind path p seen="
 "
@@ -319,8 +333,13 @@ $path
 "*) ;; *) seen="$seen$path
 "; printf '%s\t%s\n' "$kind" "$path" ;; esac
     done <<EOF
-$RESOLVED
+$(tu_manifests_first)
 EOF
+}
+
+tu_manifests_first() {
+    printf '%s' "$RESOLVED" | awk -F'\t' '$2 == "manifest"'
+    printf '%s' "$RESOLVED" | awk -F'\t' 'NF && $2 != "manifest"'
 }
 
 if [ "$command" = list ]; then

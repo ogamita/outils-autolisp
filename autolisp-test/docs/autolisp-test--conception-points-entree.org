@@ -148,7 +148,7 @@ autorisés, un joker ne franchit pas =/=) est résolu ainsi :
 2. =tests/s.lsp= existe dans un répertoire de groupe (=s= contient =/=) :
    ce seul fichier.
 2b. sinon, =s.lsp= existe *relativement à la racine du dépôt* (suites
-   rangées près des sources, comme =src-vlx/test-unitaire-voies.lsp= dans
+   rangées près des sources, comme =src-vlx/test-unitaire-cadre.lsp= dans
    schms) : ce seul fichier ; son groupe se déduit de son nom de base
    par la règle du point 3.
 3. =tests/s.lsp= existe à plat :
@@ -478,7 +478,7 @@ Partie Lisp :
 | =cad-activex= | =test-cad-activex.lsp=                                                     | idem                                                                                                    |
 | =epure=       | =test-epure.lsp= + =initialiser-epure-natif.lsp=, sans mocks ni sources du checkout | =epure/_prelude.lsp= (initialisation native) ; =epure/chargement.lsp= (ex =test-epure-chargement.lsp=) |
 
-Demande 2 sur schms : =make test-suite SUITE=src-vlx/test-unitaire-voies=
+Demande 2 sur schms : =make test-suite SUITE=src-vlx/test-unitaire-cadre=
 charge =_prelude-unitaire.lsp= (groupe déduit du nom) puis cette seule
 suite, grâce à la règle 2b.
 
@@ -505,16 +505,25 @@ dans son crochet. Préalable : passer ses =.PHONY:= en =.PHONY::=
 - Recharger =test-runner.lsp= depuis un ancien manifeste n'est pas rendu
   idempotent par une garde : =tu:run-selection= fusionne après chaque
   entrée les échecs de chargement d'avant et d'après, si bien qu'un
-  échec de prélude survit au rechargement. =*tu:required*= est en
-  revanche remis à zéro : un manifeste doit rester la dernière entrée
-  de son groupe (c'est le cas : un groupe à manifeste n'a pas d'autre
-  suite).
+  échec de prélude survit au rechargement. Recharger le harnais
+  recharge aussi =test-framework.lsp=, qui vide la liste des suites et
+  =*tu:required*= : le pilote place donc les manifestes en tête de leur
+  groupe, juste après les préludes, avant toute autre suite du groupe
+  (cas de =SUITE='unitaire src-vlx/test-unitaire-cadre'=). Une suite
+  chargée après le manifeste qui ferait elle-même =tu:require= d'un
+  prélude déjà chargé le rechargerait.
 - =AUTOLISP_TEST_ENCODING= n'a pas de défaut : sans valeur, le moteur
   garde le sien.
 - =tu:source-load= et le JUnit natif de schms ne sont pas repris : le
   JUnit avec durées existait déjà dans =test-runner.lsp=, et les préludes
   chargent par =tu:load= / =tu:require=.
 - =ENV== (mêmes suites contre l'application déployée) est reporté.
+- =TEST_TIMEOUT= ne s'applique qu'aux modes =scr= et lanceurs. En modes
+  =alfe= et =direct=, aucun délai n'est imposé par défaut, comme dans les
+  cibles actuelles ; pour un plafond, ajouter =--timeout N= aux options
+  alfe du groupe (plafond dur par requête, selon =alfe --help=).
+- Un répertoire de groupe sans suite, ou un motif qui ne retient que des
+  noms en =_=, est une erreur (pas de succès vide).
 - Les sous-projets d'outils-autolisp gardent =makefiles/common.mk=.
 - Vérification de compatibilité : le groupe =unitaire= de schms, lancé
   par cette inclusion depuis un Makefile d'essai hors du dépôt schms
@@ -576,8 +585,8 @@ Publication : =autolisp-test.mk=, =run-tests.lsp=, =test-runner.lsp= et
   (=perl -pi -e 's/^\.PHONY:(?!:)/.PHONY::/'= sur le Makefile et ses
   inclusions ; =sed -i= n'a pas la même syntaxe sous macOS et sous GNU).
 - Un ancien point d'entrée complet peut servir de manifeste tel quel le
-  temps de la migration : le chargement de =test-runner.lsp= devient
-  idempotent (garde sur un symbole déjà défini).
+  temps de la migration, même s'il recharge =test-runner.lsp= (voir
+  « Écarts à l'implémentation »).
 - Ordre de migration proposé : schms =unitaire= (le plus simple), puis
   =cad=, puis =epure= ; schme ensuite.
 - Les sous-projets d'outils-autolisp gardent =makefiles/common.mk= ; les
@@ -586,8 +595,7 @@ Publication : =autolisp-test.mk=, =run-tests.lsp=, =test-runner.lsp= et
 * Travaux à prévoir dans autolisp-test
 
 1. =tu:require=, =tu:run-selection=, =AUTOLISP_TEST_ONLY=,
-   =tu:write-run-named-script= dans =test-runner.lsp= ; reprise de
-   =tu:source-load= et du JUnit avec durées depuis schms.
+   =tu:write-run-named-script= dans =test-runner.lsp=.
 2. =run-tests.lsp=.
 3. =scripts/autolisp-test-run.sh= et ses tests (résolution des
    sélecteurs sur une arborescence d'exemple, sans CAO).
