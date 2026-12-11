@@ -2,6 +2,24 @@
 #+LANGUAGE: fr
 #+OPTIONS: toc:2 num:nil
 
+* 1.12.1
+
+Correctif de la publication 1.12.0, dont les programmes Linux n'ont pas pu
+être construits.
+
+- dwg-identifier : ses systèmes sont chargés par =ql:quickload=, qui
+  installe depuis Quicklisp toute dépendance manquante des sources de
+  clautolisp. La liste figée (=cffi=, =babel=, =trivial-gray-streams=)
+  ignorait =bordeaux-threads=, dépendance de clautolisp 2.x : sur une
+  machine neuve, comme les jobs =release:programs:*= de la CI, =dwg-identify=
+  ne se construisait plus (« Component "bordeaux-threads" not found »).
+- CI : la variable de projet =CLAUTOLISP_REF= imposait =release-1.9.9= et
+  masquait celle de =.gitlab-ci.yml= ; elle vaut désormais =version-2.4=.
+  Les tests et les programmes de 1.12.1 sont construits avec clautolisp
+  2.4.42.
+- check-versions : la branche =release-1.0= est supprimée (le tag du même
+  nom reste) et les noms de refs ne sont plus ambigus.
+
 * 1.12.0
 
 *Changement de comportement* : =run-all= exécute désormais les suites dans

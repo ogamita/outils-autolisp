@@ -77,23 +77,22 @@ endif
 
 QL  = (let ((q (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname)))) (when (probe-file q) (load q)))
 
-# Quicklisp systems to pull in before loading ours. They must be listed
-# EXPLICITLY, transitive dependencies included: ASDF's quicklisp hook
-# resolves a missing system by name, but it does NOT walk the
-# dependencies of the systems we load from the installed clautolisp
-# sources. Those are plain ASDF systems on the central registry, so a
-# dependency of theirs that quicklisp has not already installed fails
-# the build with
+# Load our systems through Quicklisp. asdf:load-system does NOT install
+# a missing dependency: ASDF's quicklisp hook only finds systems that
+# quicklisp has already installed, so a dependency of the clautolisp
+# sources (plain ASDF systems on the central registry) that a fresh
+# machine lacks fails the build with
 #
-#   Component "trivial-gray-streams" not found,
-#   required by #<SYSTEM "clautolisp/autolisp-reader">
+#   Component "bordeaux-threads" not found,
+#   required by #<SYSTEM "clautolisp/autolisp-runtime">
 #
-# on any machine whose quicklisp does not happen to have it — a fresh
-# CI container, typically, while a developer's box has had it for
-# years. babel and trivial-gray-streams became core clautolisp
-# dependencies in 1.8.28; cffi is ours (drawing-dwg's CFFI bindings).
-QL_SYSTEMS       = "cffi" "babel" "trivial-gray-streams"
-QL_TEST_SYSTEMS  = $(QL_SYSTEMS) "fiveam"
+# ql:quickload, given a system ASDF can find, walks its whole dependency
+# tree and installs from the quicklisp dist whatever is missing. No list
+# of clautolisp's dependencies to keep in step with its releases, then
+# (babel and trivial-gray-streams came with 1.8.28, bordeaux-threads
+# with 2.x). Without quicklisp, plain ASDF is used and every dependency
+# must already be installed. symbol-call: QL may not exist at read time.
+QL_LOAD = (if (find-package :ql) (uiop:symbol-call :ql :quickload $(1) :silent t) (asdf:load-system $(1)))
 # Make clautolisp's ASDF systems (clautolisp/drawing and
 # clautolisp/drawing-dwg — secondary systems of clautolisp.asd)
 # discoverable from the installed source tree (or the
@@ -151,9 +150,8 @@ $(EXE): dwg-identifier.asd $(wildcard src/*.lisp)
 	@mkdir -p "$(BUILD_DIR)"
 	$(SBCL) --noinform --no-userinit --non-interactive \
 		--eval '$(QL)' \
-		--eval '(when (find-package :ql) (ql:quickload (list $(QL_SYSTEMS)) :silent t))' \
 		--eval '(progn $(ASD))' \
-		--eval '(asdf:load-system "dwg-identifier")' \
+		--eval '$(call QL_LOAD,"dwg-identifier")' \
 		--eval '(sb-ext:save-lisp-and-die "$(EXE_LISP)" :executable t :save-runtime-options t :toplevel (function dwg-identifier::%toplevel))'
 	@echo "built $(EXE)"
 
@@ -180,8 +178,8 @@ install:
 test: check-clautolisp
 	$(SBCL) --noinform --no-userinit --non-interactive \
 		--eval '$(QL)' \
-		--eval '(when (find-package :ql) (ql:quickload (list $(QL_TEST_SYSTEMS)) :silent t))' \
 		--eval '(progn $(ASD))' \
+		--eval '$(call QL_LOAD,"dwg-identifier/tests")' \
 		--eval '(asdf:test-system "dwg-identifier")'
 
 test-ci: test
@@ -189,9 +187,8 @@ test-ci: test
 run: check-clautolisp
 	@$(SBCL) --noinform --no-userinit --non-interactive \
 		--eval '$(QL)' \
-		--eval '(when (find-package :ql) (ql:quickload (list $(QL_SYSTEMS)) :silent t))' \
 		--eval '(progn $(ASD))' \
-		--eval '(asdf:load-system "dwg-identifier")' \
+		--eval '$(call QL_LOAD,"dwg-identifier")' \
 		--eval '(uiop:quit (dwg-identifier:main (remove "" (uiop:split-string "$(ARGS)" :separator " ") :test (function string=))))'
 
 docs-pdf:
