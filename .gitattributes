@@ -15,6 +15,7 @@
 *.py text eol=lf
 *.ps1 text eol=lf
 Makefile text eol=lf
+*.mk text eol=lf
 autolisp-script/autolisp text eol=lf
 autolisp-script/make/* text eol=lf
 
