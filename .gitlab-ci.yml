@@ -593,8 +593,10 @@ release:programs:windows:x86-64:
 # --- collect : réunir les dist/ de toutes les lanes ------------------------
 #
 # Pur reconditionnement (aucune compilation) : ramasse les dist/ des
-# lanes qui ont abouti et les expose en un seul artefact téléchargeable,
-# celui à partir duquel la Release GitLab est publiée. Les lanes
+# lanes qui ont abouti, les réunit dans dist/combined/ (avec SHA256SUMS)
+# et, sur un tag de release, les copie sur poseidon, d'où la Release
+# GitLab les référence (scripts/mirror-release-to-poseidon.sh, comme
+# clautolisp ; puis scripts/make-gitlab-release.py, à la main). Les lanes
 # optionnelles sont déclarées `optional: true' : une cible dont le
 # runner est absent ne bloque pas la collecte.
 # PAS de `needs' ici — c'est l'ORDRE DES ÉTAPES qui doit ordonner ce
@@ -614,9 +616,17 @@ collect:release:
   stage: collect
   image: debian:bookworm
   tags: [linux, amd64, docker]
+  variables:
+    # Le miroir envoie sous release-ogamita, le compte de poseidon
+    # propriétaire de l'arborescence web ogamita, avec la clé des runners
+    # (DEPLOY_SSH_PRIVATE_KEY et DEPLOY_KNOWN_HOSTS : variables CI
+    # protégées et masquées, donc présentes sur les tags release-*
+    # protégés seulement) -- comme collect:release de clautolisp.
+    DEPLOY_HOST: poseidon.informatimago.com
+    DEPLOY_USER: release-ogamita
   before_script:
     - apt-get update
-    - apt-get install -y --no-install-recommends make bzip2 zip
+    - apt-get install -y --no-install-recommends make bzip2 zip unzip rsync openssh-client python3 ca-certificates
   rules:
     - if: '$CI_SERVER_HOST == "fabrik.sncf.fr"'
       when: never
@@ -639,6 +649,15 @@ collect:release:
     - make collect-artefacts
     - 'echo "--- artefacts de la release $CI_COMMIT_TAG ---"'
     - 'ls dist/combined/ | sort'
+    # Copie sur poseidon, tags de release seulement : hors tag, le job ne
+    # fait qu'assembler. Un échec de la copie fait échouer le job : une
+    # release n'est publiée qu'une fois ses archives téléchargeables.
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        bash scripts/mirror-release-to-poseidon.sh "${CI_COMMIT_TAG#release-}" dist/combined
+      else
+        echo "pas un tag de release : ensemble assemblé, non copié"
+      fi
   artifacts:
     name: "outils-autolisp-$CI_COMMIT_TAG-release"
     paths: [dist/combined/]

@@ -9,6 +9,12 @@
   =bash -lc "..."= dont PowerShell coupait les guillemets imbriqués. Le
   script déballe les bibliothèques clautolisp livrées en =.zip= sous Windows
   (comme les =.tar.bz2= ailleurs).
+- Publication : comme pour clautolisp, =collect:release= copie les archives
+  de la release sur poseidon
+  (https://poseidon.informatimago.com/ogamita/outils-autolisp/releases/),
+  avec un =SHA256SUMS= désormais produit par =make collect-artefacts= ; la
+  page GitLab Release, créée par =scripts/make-gitlab-release.py=, ne porte
+  que des liens vers cette copie.
 
 * 1.12.1
 

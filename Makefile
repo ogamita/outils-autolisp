@@ -506,8 +506,14 @@ collect-artefacts:  ## Réunit les artefacts de COLLECT_IN dans une archive comb
 	  [ -f "$$f" ] || continue; \
 	  cp "$$f" "$$out"/; echo "artefact $$(basename "$$f")"; \
 	done; \
-	( cd "$$out" && ls -1 | grep -v '^manifest-release-assets.txt$$' ) \
+	( cd "$$out" && ls -1 | grep -v -e '^manifest-release-assets.txt$$' -e '^SHA256SUMS$$' ) \
 	  > "$$out/manifest-release-assets.txt"; \
+	( cd "$$out" && if command -v sha256sum >/dev/null 2>&1; \
+	    then sha256sum $$(cat manifest-release-assets.txt); \
+	    else shasum -a 256 $$(cat manifest-release-assets.txt); fi ) \
+	  > "$$out/SHA256SUMS"; \
+	echo SHA256SUMS >> "$$out/manifest-release-assets.txt"; \
+	echo "wrote $$out/SHA256SUMS"; \
 	echo "wrote $$out/manifest-release-assets.txt"; \
 	trap - EXIT HUP INT TERM; rm -rf "$$stage"; \
 	echo "--- jeu de release combiné ($$out) ---"; ls -l "$$out"
