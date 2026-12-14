@@ -7,6 +7,13 @@
 #   autolisp-test-run.sh list   [options] SÉLECTEUR...
 #   autolisp-test-run.sh run    [options] SÉLECTEUR...
 #   autolisp-test-run.sh groups [options]
+#   autolisp-test-run.sh place  [options] GROUPE NOM
+#   autolisp-test-run.sh sources [options] SÉLECTEUR...
+#
+# list affiche la sélection résolue sans l'exécuter ; place dit où écrire une
+# nouvelle suite NOM du groupe GROUPE et ce qu'il faut modifier pour qu'elle
+# soit chargée ; sources charge seulement les préludes de la sélection, sous
+# clautolisp, et affiche les fichiers qu'ils ont chargés (voir plus bas).
 #
 # Un SÉLECTEUR désigne, dans cet ordre de priorité :
 #   - un groupe déclaré (--group) : tout le groupe ;
@@ -45,6 +52,9 @@
 #   --only MOTIF            AUTOLISP_TEST_ONLY
 #   --skip MOTIF            AUTOLISP_TEST_SKIP
 #   --case-insensitive      CLAUTOLISPCASEINSENSITIVEPATHS=1
+#   --sources-options OPTS  options de clautolisp pour la commande sources
+#                           quand le moteur du groupe n'est pas clautolisp
+#                           (défaut : --host nihil)
 #   --clautolisp BIN, --alfe BIN
 #
 # Crochets : chaque fichier --hook est sourcé une fois ; il dispose de
@@ -115,6 +125,7 @@ GS_SELS=()
 DEF_CAD=clautolisp
 DEF_VIA=alfe
 DEF_OPTS=
+SOURCES_OPTS="--host nihil"
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -140,6 +151,7 @@ while [ $# -gt 0 ]; do
         --only) ONLY=$2; shift 2 ;;
         --skip) SKIP=$2; shift 2 ;;
         --case-insensitive) CASE_INSENSITIVE=1; shift ;;
+        --sources-options) SOURCES_OPTS=$2; shift 2 ;;
         --clautolisp) CLAUTOLISP_BIN=$2; shift 2 ;;
         --alfe) ALFE_BIN=$2; shift 2 ;;
         --) shift; while [ $# -gt 0 ]; do SELECTORS+=("$1"); shift; done ;;
@@ -151,8 +163,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 case $command in
-    list|run|groups) ;;
-    '') tu_die "commande manquante (list, run, groups)" ;;
+    list|run|groups|place|sources) ;;
+    '') tu_die "commande manquante (list, run, groups, place, sources)" ;;
     *) tu_die "commande inconnue : $command" ;;
 esac
 
@@ -358,6 +370,166 @@ tu_preludes_for() {
     return 0
 }
 
+# --- Commande place ----------------------------------------------------------
+# place G NOM : où écrire une nouvelle suite NOM du groupe déclaré G, et ce
+# qu'il faut modifier pour qu'elle soit chargée par « make test-G ». Lignes
+# « G<TAB>type<TAB>... », dans cet ordre :
+#   suite<TAB>CHEMIN               fichier de la suite, relatif au dépôt ;
+#   prelude<TAB>CHEMIN             préludes chargés avant elle, dans l'ordre ;
+#   declare<TAB>VARIABLE<TAB>SÉL   sélecteur à ajouter à la variable make
+#                                  AUTOLISP_TEST_SUITES_<G> du projet ;
+#   register<TAB>FICHIER<TAB>FORME forme à ajouter à un manifeste.
+# La disposition du groupe se lit comme pour la résolution : --group-suites
+# (suites nommées, par exemple à côté des sources), sinon tests/G/ (une suite
+# par fichier du répertoire), sinon fichiers à plat tests/test-G-NOM.lsp,
+# chargés par le manifeste tests/test-G.lsp s'il existe. Un manifeste d'un
+# autre groupe qui charge nommément une suite de G (comme le groupe « tous »
+# de test-gamma) doit aussi charger la nouvelle ; un manifeste dont un motif
+# tu:load-all couvre déjà la nouvelle suite n'a rien à changer.
+# Les manifestes sont lus comme du texte : seules les formes (tu:load-test
+# "...") et (tu:load-all "..." ...) écrites telles quelles sont reconnues.
+
+# Plus long préfixe commun des arguments.
+tu_common_prefix() {
+    local p=$1 s
+    shift
+    for s in "$@"; do
+        while [ -n "$p" ]; do
+            case $s in "$p"*) break ;; esac
+            p=${p%?}
+        done
+    done
+    printf '%s' "$p"
+}
+
+# Vrai si CHEMIN correspond au MOTIF comme pour tu:glob : composant par
+# composant (un joker ne franchit pas « / »), casse ignorée.
+tu_glob_match() {
+    local pat=$1 path=$2 i=0 ok=0 IFS=/
+    local -a pp qq
+    set -f
+    # shellcheck disable=SC2206
+    pp=($pat)
+    # shellcheck disable=SC2206
+    qq=($path)
+    set +f
+    [ ${#pp[@]} -eq ${#qq[@]} ] || return 1
+    shopt -s nocasematch
+    while [ $i -lt ${#pp[@]} ]; do
+        # shellcheck disable=SC2053
+        [[ ${qq[$i]} == ${pp[$i]} ]] || { ok=1; break; }
+        i=$((i + 1))
+    done
+    shopt -u nocasematch
+    return $ok
+}
+
+# Chaînes passées à la FORME (tu:load-test ou tu:load-all) dans un fichier,
+# commentaires « ; » retirés.
+tu_forms_in() {
+    sed 's/;.*//' "$2" | tr -d '\r' \
+        | grep -oiE "\\($1[[:space:]]+\"[^\"]*\"" | sed -E 's/.*"([^"]*)"$/\1/'
+}
+
+# Vrai si un motif tu:load-all du manifeste couvre CHEMIN.
+tu_manifest_covers() {
+    local pat
+    while IFS= read -r pat; do
+        [ -n "$pat" ] || continue
+        tu_glob_match "$pat" "$2" && return 0
+    done <<EOF
+$(tu_forms_in tu:load-all "$1")
+EOF
+    return 1
+}
+
+# Suites actuelles d'un groupe (chemins relatifs au dépôt), sans erreur
+# pour un groupe encore vide.
+tu_current_suites() {
+    ( RESOLVED=; tu_resolve_group "$1" 2>/dev/null && printf '%s' "$RESOLVED" ) \
+        | awk -F'\t' '$2 == "suite" {print $3}'
+}
+
+tu_place() {
+    local g=$1 name=${2%.lsp} sels sel glob= first dir prefix path gk h m
+    local listed current declare_var= declare_sel= registers=
+    local -a bases=()
+    tu_group_index "$g" >/dev/null || tu_die "place : groupe non déclaré : $g"
+    case /$name/ in
+        //|*/../*|*/./*|*/_*|*/.*|*[\*\?\[]*) tu_die "place : nom de suite invalide : $2" ;;
+    esac
+    case $name in /*|[A-Za-z]:*) tu_die "place : nom de suite invalide : $2" ;; esac
+    if sels=$(tu_group_suites "$g"); then
+        set -f
+        for sel in $sels; do
+            case $sel in *[\*\?\[]*) glob=${sel%.lsp}; break ;; esac
+        done
+        if [ -n "$glob" ]; then
+            # Un motif couvre déjà la nouvelle suite : rien à déclarer.
+            path=${glob/\*/$name}.lsp
+            case $path in *[\*\?\[]*) set +f; tu_die "place : motif $glob du groupe $g trop complexe pour y placer $name" ;; esac
+        else
+            for sel in $sels; do bases+=("$(basename "${sel%.lsp}")"); done
+            first=${sels%% *}; first=${first%.lsp}
+            dir=$(dirname "$first")
+            prefix=$(tu_common_prefix "${bases[@]}")
+            # Le préfixe s'arrête au dernier « - » : test-objet et test-oiseau
+            # donnent test-, pas test-o.
+            case $prefix in *-*) prefix=${prefix%-*}- ;; *) prefix= ;; esac
+            if [ "$dir" = . ]; then path=$prefix$name.lsp; else path=$dir/$prefix$name.lsp; fi
+            declare_var=AUTOLISP_TEST_SUITES_$g
+            declare_sel=${path%.lsp}
+        fi
+        set +f
+    elif [ -d "$TESTS/$g" ]; then
+        path=$TESTS_DIR/$g/$name.lsp
+    else
+        case $name in */*) tu_die "place : le groupe à plat $g attend un nom sans « / » : $2" ;; esac
+        path=$TESTS_DIR/test-$g-$name.lsp
+        gk=$(tu_flat_group "test-$g-$name")
+        [ "${gk% *}" = "$g" ] \
+            || tu_die "place : $path appartiendrait au groupe ${gk% *} (plus long préfixe) ; choisir un autre nom"
+        m=$TESTS_DIR/test-$g.lsp
+        if [ -f "$TU_REPO/$m" ] && ! tu_manifest_covers "$TU_REPO/$m" "$path"; then
+            registers="$registers$m	(tu:load-test \"$path\")
+"
+        fi
+    fi
+    # Manifestes des autres groupes qui chargent nommément une suite de g.
+    current=$(tu_current_suites "$g")
+    for h in "${G_NAMES[@]}"; do
+        [ "$h" != "$g" ] || continue
+        tu_group_suites "$h" >/dev/null && continue
+        [ -d "$TESTS/$h" ] && continue
+        m=$TESTS_DIR/test-$h.lsp
+        [ -f "$TU_REPO/$m" ] || continue
+        tu_manifest_covers "$TU_REPO/$m" "$path" && continue
+        listed=$(tu_forms_in tu:load-test "$TU_REPO/$m")
+        while IFS= read -r sel; do
+            [ -n "$sel" ] || continue
+            if printf '%s\n' "$listed" | grep -qixF -- "$sel"; then
+                registers="$registers$m	(tu:load-test \"$path\")
+"
+                break
+            fi
+        done <<EOF
+$current
+EOF
+    done
+    [ -e "$TU_REPO/$path" ] && tu_warn "$path existe déjà : compléter cette suite plutôt qu'en créer une"
+    printf '%s\tsuite\t%s\n' "$g" "$path"
+    tu_preludes_for "$g" "$path" | sed "s|^|$g	prelude	|"
+    [ -z "$declare_var" ] || printf '%s\tdeclare\t%s\t%s\n' "$g" "$declare_var" "$declare_sel"
+    printf '%s' "$registers" | sed '/^$/d' | sed "s|^|$g	register	|"
+    return 0
+}
+
+[ "$command" = place ] && {
+    [ ${#SELECTORS[@]} -eq 2 ] || tu_die "place attend GROUPE NOM"
+    tu_place "${SELECTORS[0]}" "${SELECTORS[1]}"
+    exit 0
+}
+
 [ "$command" = groups ] && { for g in ${G_NAMES[@]+"${G_NAMES[@]}"}; do printf '%s\n' "$g"; done; exit 0; }
 [ ${#SELECTORS[@]} -gt 0 ] || tu_die "aucun sélecteur"
 for s in "${SELECTORS[@]}"; do tu_resolve_selector "$s"; done
@@ -417,7 +589,7 @@ $GROUPS_ORDER
 EOF
     exit 0
 fi
-[ "$command" = run ] || tu_die "commande inconnue : $command"
+[ "$command" = run ] || [ "$command" = sources ] || tu_die "commande inconnue : $command"
 
 # --- Crochets ----------------------------------------------------------------
 
@@ -680,6 +852,120 @@ EOF
     fi
     return 0
 }
+
+# --- Commande sources --------------------------------------------------------
+# Charge seulement les préludes de la sélection d'un groupe (les crochets
+# prepare s'appliquent, aucune suite n'est chargée, aucun test n'est lancé),
+# sous clautolisp en direct, puis affiche les fichiers chargés par tu:load,
+# tu:require, tu:load-all et tu:load-project, dans l'ordre :
+#   G<TAB>source<TAB>CHEMIN            fichier chargé ;
+#   G<TAB>failed<TAB>CHEMIN[<TAB>MSG]  chargement en échec.
+# CHEMIN est relatif au dépôt quand il s'y trouve. Un LOAD natif écrit dans un
+# prélude n'est pas relevé. Le moteur du groupe est repris s'il est
+# clautolisp ; sinon ses sources sont lues sous clautolisp avec
+# --sources-options. Le statut est non nul si la liste n'a pas pu être écrite ;
+# les échecs de chargement figurent dans la liste.
+tu_sources_group() {
+    local group=$1 label=$1 kind path entries rc=0 status rel msg prefix
+    local opts=() dwg_args=() enc_args=() setqs
+    tu_engine_of "$group"
+    [ "$label" = - ] && label=sans-groupe
+    if [ "$E_CAD" != clautolisp ]; then
+        tu_warn "$label : moteur $E_CAD ; sources lues sous clautolisp ($SOURCES_OPTS)"
+        E_OPTS=$SOURCES_OPTS
+    fi
+    TU_GROUP=$group TU_CAD=clautolisp TU_VIA=direct
+    TU_WORKDIR=$WORKDIR_ROOT/$label-sources
+    mkdir -p "$TU_WORKDIR" || tu_die "workdir impossible : $TU_WORKDIR"
+    TU_WORKDIR=$(cd "$TU_WORKDIR" && pwd -P)
+    SELECTION=$TU_WORKDIR/selection.lsp
+    LOADED=$TU_WORKDIR/sources.txt
+    OUT=$TU_WORKDIR/test.out
+    ERR=$TU_WORKDIR/test.err
+    STATUS=$TU_WORKDIR/test.status
+    CONSOLE_OUT=$TU_WORKDIR/console.out
+    CONSOLE_ERR=$TU_WORKDIR/console.err
+    rm -f "$SELECTION" "$LOADED" "$OUT" "$ERR" "$STATUS" "$CONSOLE_OUT" "$CONSOLE_ERR"
+    TU_JUNIT=
+    TU_DWG=
+    if [ -n "$DWT" ]; then
+        case $DWT in /*|[A-Za-z]:*) ;; *) DWT=$TU_REPO/$DWT ;; esac
+        [ -f "$DWT" ] || tu_die "gabarit introuvable : $DWT"
+        TU_DWG=$TU_WORKDIR/test.dwg
+        cp "$DWT" "$TU_DWG" || tu_die "copie du gabarit impossible"
+    fi
+    PRE_ARGS=()
+    FINISH_ARGS=()
+
+    entries=$(tu_group_selection "$group")
+    {
+        while IFS='	' read -r kind path; do
+            [ "$kind" = prelude ] || continue
+            printf '(tu:require %s)\n' "$(tu_lisp_str "$(tu_native "$TU_REPO/$path")")"
+        done <<EOF
+$entries
+EOF
+        printf '(princ "")\n'
+    } >"$SELECTION"
+
+    for fn in ${HOOK_PREPARE[@]+"${HOOK_PREPARE[@]}"}; do
+        "$fn" || { tu_warn "crochet prepare $fn en échec"; return 1; }
+    done
+
+    setqs="(setq *tu:repo-dir* $(tu_lisp_str "$(tu_native "$TU_REPO")")"
+    setqs="$setqs *outils-autolisp-root* $(tu_lisp_str "$(tu_native "$TU_OUTILS_ROOT")")"
+    setqs="$setqs *tu:project-name* $(tu_lisp_str "$TU_PROJECT")"
+    setqs="$setqs *tu:statusfile* $(tu_lisp_str "$(tu_native "$STATUS")")"
+    setqs="$setqs *AUTOLISP_OUTFILE* $(tu_lisp_str "$(tu_native "$OUT")")"
+    setqs="$setqs *AUTOLISP_ERRFILE* $(tu_lisp_str "$(tu_native "$ERR")")"
+    setqs="$setqs *AUTOLISP_WORKDIR* $(tu_lisp_str "$(tu_native "$TU_WORKDIR")"))"
+    TRUSTEDPATHS=$(tu_trusted_paths); export TRUSTEDPATHS
+    if [ -z "${APPDATA:-}" ]; then
+        mkdir -p "$TU_WORKDIR/appdata"; APPDATA=$TU_WORKDIR/appdata; export APPDATA
+    fi
+    [ -n "$CASE_INSENSITIVE" ] && { CLAUTOLISPCASEINSENSITIVEPATHS=1; export CLAUTOLISPCASEINSENSITIVEPATHS; }
+    set -f
+    # shellcheck disable=SC2206
+    opts=($E_OPTS)
+    set +f
+    [ -n "$TU_DWG" ] && dwg_args=(--dwg "$(tu_native "$TU_DWG")")
+    [ -n "$ENCODING" ] && enc_args=(-Esource "$ENCODING")
+    "$CLAUTOLISP_BIN" --no-init ${opts[@]+"${opts[@]}"} ${dwg_args[@]+"${dwg_args[@]}"} \
+        ${enc_args[@]+"${enc_args[@]}"} -q -x "$setqs" \
+        ${PRE_ARGS[@]+"${PRE_ARGS[@]}"} -l "$(tu_native "$TU_AT_DIR/run-tests.lsp")" \
+        -l "$(tu_native "$SELECTION")" \
+        -x "(tu:write-loaded-sources $(tu_lisp_str "$(tu_native "$LOADED")"))" -x '(quit)' \
+        >"$CONSOLE_OUT" 2>"$CONSOLE_ERR" || rc=$?
+    if [ ! -f "$LOADED" ]; then
+        tu_warn "$label : liste des sources non écrite (code $rc)"
+        [ -s "$CONSOLE_OUT" ] && { printf -- '--- console ---\n' >&2; tr -d '\000' <"$CONSOLE_OUT" >&2; }
+        [ -s "$CONSOLE_ERR" ] && { printf -- '--- console (erreurs) ---\n' >&2; tr -d '\000' <"$CONSOLE_ERR" >&2; }
+        return 1
+    fi
+    prefix=$(tu_native "$TU_REPO")/
+    while IFS='	' read -r status path msg; do
+        path=${path%$'\r'}; msg=${msg%$'\r'}
+        [ -n "$path" ] || continue
+        rel=${path#"$prefix"}
+        case $status in
+            ok) printf '%s\tsource\t%s\n' "$group" "$rel" ;;
+            *) if [ -n "$msg" ]; then printf '%s\tfailed\t%s\t%s\n' "$group" "$rel" "$msg"
+               else printf '%s\tfailed\t%s\n' "$group" "$rel"; fi ;;
+        esac
+    done <"$LOADED"
+    return 0
+}
+
+if [ "$command" = sources ]; then
+    overall=0
+    while IFS= read -r group; do
+        [ -n "$group" ] || continue
+        tu_sources_group "$group" || overall=1
+    done <<EOF
+$GROUPS_ORDER
+EOF
+    exit $overall
+fi
 
 overall=0
 TOTAL_ALL=0
