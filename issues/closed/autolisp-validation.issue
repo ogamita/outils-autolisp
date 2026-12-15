@@ -174,3 +174,77 @@ dans run-forest-run (=comparer-dxf.py=), hors CAO.
 - version : passage à la version mineure suivante (=VERSION=, tous les
   =.alpm=, =autolisp-test/VERSION.TXT=, =autolisp-introspection/VERSION.TXT=,
   =make check-version-coherence=) et =RELEASE_NOTES.org=.
+
+* Résolution (outils-autolisp 1.13.0)
+
+Sous-projet =autolisp-validation/= créé : sonde en un seul fichier
+=src/autolisp-validation.lsp=, manuel
+=docs/autolisp-validation--manual.org=, tests =tests/=, =Makefile=
+autonome, =autolisp-validation.alpm= (dépend d'=autolisp-test=) et
+=.ergo=. Ajouté à =LIBRARY_SYSTEMS= et =TEST_SUBPROJECTS= du =Makefile=
+racine (documentation comprise), au =README.md=, et cité dans
+l'en-tête d'=outils-autolisp.alpm=.
+
+** Écarts par rapport à cette issue et à la conception
+
+- =outils-autolisp.alpm= : la sonde n'est *pas* une dépendance du
+  système parapluie, qui entraînerait =autolisp-test= dans les images
+  applicatives ; elle se charge à la demande
+  (=(alpm-load-system "autolisp-validation" nil)= ou =-l= du fichier).
+- Le chapitre « La sonde Lisp » parle de =reponses/= et d'=ERREUR= ; le
+  contrat d'interface (« Contrats d'interface ») dit =resultats/= et
+  =ECHEC= : c'est le contrat qui est suivi.
+- La conception fait remonter =tv:verifier= par =t:junit-record= ; cette
+  issue demande de ne pas produire de JUnit : =tv:verifier= rend une
+  liste et ne produit pas de JUnit.
+- Version DXF par défaut : =2018= (AC1032), commune à AutoCAD et
+  BricsCAD récents ; paramètre =*tv:version-dxf*=.
+- =LISP-ERREUR= : le réacteur Lisp (=:vlr-lispCancelled=) ne donne pas
+  le message sans toucher à =*error*= ; la ligne porte
+  « évaluation interrompue (ERRNO=n) ».
+- Encodage : UTF-8 sans BOM sous AutoCAD avec =LISPSYS= 1 ou 2, sous
+  BricsCAD (=ccs=UTF-8=, première ligne écrite en ASCII pour éviter le
+  BOM) et sous clautolisp ; sous AutoCAD avec =LISPSYS= 0, =open= n'écrit
+  que du cp1252 (écart au contrat, documenté).
+- Fin de ligne : =write-line= en mode texte peut écrire =CRLF= sous
+  Windows (non mesuré) ; les lecteurs doivent retirer un =CR= final.
+- UUID SCHMS+ : XDATA de l'application =SCHMSPLUS=, paire
+  =(1000 . "UUID")= suivie de =(1000 . valeur)= au premier niveau ; repli
+  sur un attribut d'étiquette =UUID= (listes paramétrables
+  =*tv:applis-uuid*=, =*tv:etiquettes-uuid*=). À confirmer avec SCHMS+.
+
+** Poignées de paramètres de blocs dynamiques
+
+Calcul en AutoLISP : définition atteinte par
+=AcDbBlockRepresentation= → =AcDbRepData= ; graphe =ACAD_ENHANCEDBLOCK=
+du BLOCK_RECORD ; nœuds =BLOCK*PARAMETER= (nom en 305/300, poignées en
+91) et =BLOCK*GRIP= (position 1010, coordonnées bloc) ; paramètres
+linéaires corrigés par la valeur courante de
+=GetDynamicBlockProperties= ; les autres restent à la position de la
+définition. Les données propres à l'instance
+(=ACAD_ENHANCEDBLOCKDATA=, format non documenté) ne sont pas lues.
+Validé seulement sur =Dynblocks.dxf= de libredwg sous clautolisp avec un
+dictionnaire forcé, *pas sur une CAO* : non qualifié. Si la qualification
+sur CAO échoue, l'alternative reste une fonction .NET de test
+(=Entity.GetGripPoints=), hors de ce sous-projet.
+
+** Tests
+
+- Sans CAO (clautolisp =--dialect bricscad=, =make test-clautolisp= du
+  sous-projet) : suite principale 23/23, suite DXF 3/3 (dessin relu
+  après =tv:enregistrer-dxf=), contrôle des octets du journal et des
+  résultats par =tests/test_fichiers.py= : verts.
+- Avec CAO : voir la description de la MR (essais sur pfenny soumis à
+  l'accord de l'utilisateur pour chaque lancement de CAO).
+
+** Écarts de clautolisp relevés (à reporter dans clautolisp)
+
+- tas épuisé dès qu'on touche un élément de =(vlr-reactors)= après
+  création d'un réacteur (contourné : la sonde garde ses réacteurs dans
+  =*tv--reacteurs*=) ;
+- l'écriture DXF des XDATA produit une chaîne imprimée par Lisp après
+  =-3=, relue comme =(-3 . "")= ;
+- =entget= d'un BLOCK_RECORD omet le groupe 102 ={ACAD_XDICTIONARY= ;
+- absents : =EffectiveName=, =HandleToObject=, =GetVariable=,
+  =ZoomWindow=, =IsDynamicBlock= ; =command-s= ne déclenche pas les
+  réacteurs de commande ; =VIEWSIZE= vaut 0.

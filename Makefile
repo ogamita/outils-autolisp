@@ -106,6 +106,7 @@ LIBRARY_SYSTEMS = \
 	autolisp-json \
 	autolisp-misc \
 	autolisp-test \
+	autolisp-validation \
 	autolisp-vector
 
 # Programmes : les sous-projets qui produisent un exécutable.
@@ -544,10 +545,13 @@ TEST_SUBPROJECTS = \
 	autolisp-formatter \
 	autolisp-doc \
 	autolisp-misc \
-	autolisp-geometry
+	autolisp-geometry \
+	autolisp-validation
 
 # Sous-projets qui exposent des cibles CAO (common.mk : test-bricscad /
-# test-autocad). misc en est exclu (harnais shell, clautolisp seulement).
+# test-autocad). misc en est exclu (harnais shell, clautolisp seulement),
+# validation aussi : ses tests avec CAO demandent l'interface graphique
+# (réacteurs, documents, coordonnées écran), pas le mode batch d'alfe.
 CAD_SUBPROJECTS = \
 	autolisp-algetypes \
 	autolisp-vector \

@@ -81,7 +81,7 @@ remplace l'ancien `loader.lsp` — et un `<sous-projet>.alpm` dans
 chaque sous-projet de bibliothèque AutoLISP (`autolisp-vector`,
 `autolisp-hash-table`, `autolisp-introspection`, `autolisp-json`,
 `autolisp-doc`, `autolisp-algetypes`, `autolisp-defstruct`, `autolisp-misc`,
-`autolisp-test`).
+`autolisp-test`, `autolisp-validation`).
 
 Exemple depuis la racine du dépôt:
 
@@ -139,6 +139,18 @@ explicite). `make -C autolisp-test test-projets-exemples` (job CI
 cas exécutés.
 
 Documentation: [autolisp-test/docs/autolisp-test.md](/Users/pjb/works/sncf-reseau/src/outils-autolisp/autolisp-test/docs/autolisp-test.md)
+
+### `autolisp-validation`
+
+Sonde des tests de validation EPURE+GUI (tests de non-régression de SCHMS+
+et SCHME+ pilotés par l'interface de la CAO) : chargée dans la CAO, elle
+journalise commandes et documents par des réacteurs
+(`TRAVAIL/sonde/journal.txt`) et répond aux requêtes du scénario
+(`TRAVAIL/sonde/resultats/<n>.txt`) : état, documents, résolution d'objets,
+coordonnées écran, poignées, présélection, vérifications `autolisp-test`,
+enregistrement en DXF. Fonctions `tv:` ; dépend d'`autolisp-test`.
+
+Documentation: [autolisp-validation/docs/autolisp-validation--manual.org](autolisp-validation/docs/autolisp-validation--manual.org)
 
 ### `autolisp-macro`
 

@@ -4,8 +4,12 @@
 ;;;; Replaces the former top-level loader.lsp: loading this system
 ;;;; loads the same libraries it used to load (vector, hash-table,
 ;;;; introspection, json, doc). The other library subprojects
-;;;; (autolisp-defstruct, autolisp-misc, autolisp-test) have their
-;;;; own .alpm and are loaded individually on demand.
+;;;; (autolisp-defstruct, autolisp-misc, autolisp-test,
+;;;; autolisp-validation) have their own .alpm and are loaded
+;;;; individually on demand: autolisp-validation, the probe of the
+;;;; EPURE+GUI validation tests, depends on autolisp-test and has no
+;;;; place in an application image, so it is not a dependency of this
+;;;; umbrella.
 ;;;;
 ;;;; Usage: (alpm-register-directory "/path/to/outils-autolisp")
 ;;;;        (alpm-load-system "outils-autolisp")
@@ -14,7 +18,7 @@
 ;;;; <root>/outils-autolisp.alpm.
 (alpm-define-system 1
  '(name        "outils-autolisp"
-   version     "1.12.2"
+   version     "1.13.0"
    description "Umbrella system: the outils-autolisp AutoLISP libraries."
    depends-on  ("autolisp-algetypes"
                 "autolisp-vector"

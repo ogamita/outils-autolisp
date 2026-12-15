@@ -1,0 +1,11 @@
+;;;; -*- mode:lisp -*-
+;;;; ergo project file for autolisp-validation (a sub-project of outils-autolisp).
+;;;; Build/load it with:  ergo build   (in this directory)
+;;;; or depend on it from another project via the outils-autolisp repo.
+(ergo:project
+ :designator   (git "git@gitlab.com:pjb-cimon/outils-autolisp.git")
+ :dependencies ()   ; autolisp-test : dépendance ALPM (même dépôt)
+ :build (alpm "autolisp-validation")
+ :load  (alpm "autolisp-validation")
+ :name        "autolisp-validation"
+ :description "Probe of the EPURE+GUI validation tests (journal, requests, objects, screen coordinates, grips, checks, DXF).")
