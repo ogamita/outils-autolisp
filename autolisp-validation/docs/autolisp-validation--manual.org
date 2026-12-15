@@ -395,3 +395,15 @@ alfe, avec l'interface graphique (le mode batch d'alfe n'a pas de vue) :
 Ces tests ne sont pas automatisés dans ce sous-projet : ils relèvent des
 tests de validation eux-mêmes (run-forest-run) ; leurs résultats sont
 consignés dans les notes de version.
+
+Pour les mener à la main, =tests/essai-cao.lsp= fournit la commande
+=TVESSAI= : chargée après =test-framework.lsp=, la sonde et
+=tests/donnees/fabriquer-dessin.lsp=, dans un dessin neuf, elle exécute
+les vérifications qui ne demandent pas de geste (état, installation,
+=vl-load-all=, commande terminée, résolution d'objets, poignées, zoom,
+=tv:ecran=, présélection, DXF, requête), écrit
+=TRAVAIL/essai-cao.txt= (=TRAVAIL= : variable d'environnement
+=TVT_TRAVAIL=, sinon =TEMPPREFIX= + =tv-essai=) et affiche les étapes
+manuelles restantes (Échap, =._NEW=, changement de document, fermeture,
+capture d'écran, erreur Lisp). Le journal et le DXF sont ensuite relus
+octet par octet hors de la CAO.
