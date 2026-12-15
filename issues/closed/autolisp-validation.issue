@@ -234,8 +234,23 @@ sur CAO échoue, l'alternative reste une fonction .NET de test
   sous-projet) : suite principale 23/23, suite DXF 3/3 (dessin relu
   après =tv:enregistrer-dxf=), contrôle des octets du journal et des
   résultats par =tests/test_fichiers.py= : verts.
-- Avec CAO : voir la description de la MR (essais sur pfenny soumis à
-  l'accord de l'utilisateur pour chaque lancement de CAO).
+- Avec CAO, AutoCAD 2022 (24.1s) sur pfenny, essai rapporté par la
+  session qui écrit le pilote =validation.ahk= (canal TVSONDE, commit
+  959a10c) :
+  - réponses correctes de =tv:installer=, =tv:charger-partout= et
+    =tv:etat= ;
+  - =tv:ecran-objet '(dernier)= a rendu =(841 334 1682 668)=, et un clic
+    à ce point a présélectionné la ligne ;
+  - =tv:preselectionner= a répondu correctement ;
+  - =tv:enregistrer-dxf nil= : deux DXF successifs identiques après
+    normalisation ;
+  - CMD-DEBUT et CMD-FIN ont suffi pour attendre le repos.
+- Non essayé sur CAO :
+  - =tv:ecran-poignee=, =tv:verifier= ;
+  - réacteurs de documents (=._NEW=, fermeture) ;
+  - fins de ligne réelles du journal ;
+  - poignées de blocs dynamiques ;
+  - BricsCAD.
 
 ** Écarts de clautolisp relevés (à reporter dans clautolisp)
 
