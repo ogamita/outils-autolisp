@@ -25,6 +25,13 @@ d'=autolisp-test=, hors du système parapluie =outils-autolisp=).
   d'attributs (=tv:poignees=, =tv:poignee=), présélection, vérifications
   =autolisp-test= sans JUnit (=tv:verifier=), enregistrement DXF 2018
   (=tv:enregistrer-dxf=).
+- Interface du pilote des tests (=validation.ahk=) : désignations du
+  langage de scénario acceptées partout où un objet est attendu
+  (=(handle ...)=, =(uuid ...)=, =(bloc ...)=, =(objet-proche ...)=,
+  =(dernier)=), =tv:resoudre=, et =tv:ecran-objet=, =tv:ecran-poignee=,
+  =tv:ecran-point= qui rendent =(x y largeur hauteur)= en pixels du
+  canevas ; =TVSONDE= évalue telle quelle une requête
+  =(tv:repondre n 'FORME)= déposée dans =sonde/requetes/=.
 - Poignées de paramètres de blocs dynamiques : position lue dans le graphe
   d'évaluation de la définition, recalculée pour un paramètre linéaire ;
   non qualifiée sur CAO.

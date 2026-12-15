@@ -88,6 +88,11 @@
         (tvt-essai-noter (strcat "ecran " (vl-prin1-to-string tvt-ec-point))
                          'tv:ecran (list tvt-ec-point)))
       (tvt-essai-noter "preselectionner" 'tv:preselectionner (list (list tvt-ec-objet)))))
+  ;; Fonctions écran du pilote (désignations du scénario).
+  (tvt-essai-noter "ecran-objet" 'tv:ecran-objet (list '(bloc "TVB" "NOM" "A1")))
+  (tvt-essai-noter "ecran-poignee" 'tv:ecran-poignee
+                   (list '(poignee (bloc "TVB" "NOM" "A1") "attribut" "NOM")))
+  (tvt-essai-noter "ecran-point" 'tv:ecran-point (list '(11.0 21.0)))
   ;; Enregistrement DXF : DOC-SAUVE dans le journal, en-tête du fichier.
   (setq tvt-ec-dxf (strcat (tv--chemin tvt-ec-travail) "/essai-cao.dxf"))
   (if (tvt-essai-noter "enregistrer-dxf" 'tv:enregistrer-dxf (list nil tvt-ec-dxf))

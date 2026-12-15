@@ -52,6 +52,11 @@
 (if (not (boundp '*tv:hauteur-zoom-minimale*))
   (setq *tv:hauteur-zoom-minimale* 1.0))
 
+;; Marge du zoom de tv:ecran-objet et tv:ecran-poignee : part de la vue
+;; laissée libre de chaque côté de l'objet, dans [0, 0.5[.
+(if (not (boundp '*tv:marge-zoom*))
+  (setq *tv:marge-zoom* 0.25))
+
 ;; Fenêtre de dédoublonnage du journal, en millisecondes : deux lignes
 ;; identiques (type et champs) à moins de ce délai ne sont écrites qu'une
 ;; fois (réacteurs notifiés dans plusieurs espaces de noms).
@@ -690,7 +695,11 @@
             (tv--chemin-resultat n)
             (list "ECHEC" (tv--nettoyer-champ
                             (strcat "lecture de la requête : " (tv--message-erreur forme)))))
-          (tv:repondre n forme))
+          (if (and (= (length forme) 2)
+                   (= (tv--verbe-designation (cadr forme)) "TV:REPONDRE"))
+            ;; Requête du pilote : (tv:repondre n 'FORME), déjà complète.
+            (vl-catch-all-apply 'eval (list (cadr forme)))
+            (tv:repondre n forme)))
         (vl-file-delete chemin))
       (length numeros))
     0))
@@ -722,9 +731,10 @@
 (defun tv--description-p (x)
   (and (= (type x) 'LIST) (vl-consp (car x)) (assoc "handle" x)))
 
-(defun tv--designer (objet / doc ename)
+(defun tv--designer (objet / doc ename description)
   ;; OBJET -> (document ename). OBJET : handle (document actif), nom
-  ;; d'entité, objet VLA ou description rendue par une résolution.
+  ;; d'entité, objet VLA, description rendue par une résolution, ou
+  ;; désignation du scénario (voir tv--resoudre-scenario).
   (cond
     ((= (type objet) 'ENAME) (list (tv--document-actif) objet))
     ((= (type objet) 'VLA-OBJECT)
@@ -740,6 +750,11 @@
      (if (null ename)
        (tv--erreur (strcat "objet introuvable : " (tv--valeur "handle" objet))))
      (list doc ename))
+    ((tv--designation-scenario-p objet)
+     (setq description (tv--resoudre-scenario objet))
+     (if (null description)
+       (tv--erreur (strcat "objet introuvable : " (vl-prin1-to-string objet))))
+     (tv--designer description))
     (t (tv--erreur (strcat "désignation d'objet invalide : " (vl-prin1-to-string objet))))))
 
 (defun tv--normale (donnees / n)
@@ -855,6 +870,55 @@
 (defun tv:objet (objet / designe)
   (setq designe (tv--designer objet))
   (tv--decrire (car designe) (cadr designe)))
+
+;; Désignations du langage de scénario (run-forest-run), passées citées,
+;; dans le document actif :
+;;
+;;   (handle "2A3")                       tv:objet-par-handle
+;;   (uuid "...")                         tv:objet-par-uuid
+;;   (bloc "NOM")                         premier de tv:objets-par-bloc
+;;   (bloc "NOM" "ATTRIBUT" "valeur")     idem, filtré par l'attribut
+;;   (objet-proche (x y))                 tv:objet-le-plus-proche, tout calque
+;;   (objet-proche (x y) "CALQUE")        idem, sur ce calque
+;;   (dernier)                            entlast
+
+(defun tv--verbe-designation (x)
+  (if (and (= (type x) 'LIST) (= (type (car x)) 'SYM))
+    (strcase (vl-symbol-name (car x)))))
+
+(defun tv--designation-scenario-p (x)
+  (member (tv--verbe-designation x)
+          '("HANDLE" "UUID" "BLOC" "OBJET-PROCHE" "DERNIER")))
+
+(defun tv--resoudre-scenario (designation / verbe args point)
+  ;; DESIGNATION -> description (voir tv:objet), ou nil si introuvable.
+  (setq verbe (tv--verbe-designation designation)
+        args (cdr designation))
+  (cond
+    ((= verbe "HANDLE") (tv:objet-par-handle nil (car args)))
+    ((= verbe "UUID") (tv:objet-par-uuid nil (car args)))
+    ((= verbe "BLOC")
+     (car (tv:objets-par-bloc nil (car args) (cadr args) (caddr args))))
+    ((= verbe "OBJET-PROCHE")
+     (setq point (mapcar 'float (car args)))
+     (tv:objet-le-plus-proche nil (if (cadr args) (cadr args) "*") point))
+    ((= verbe "DERNIER")
+     (if (entlast) (tv--decrire (tv--document-actif) (entlast))))
+    (t (tv--erreur (strcat "désignation inconnue : " (vl-prin1-to-string designation))))))
+
+;|
+  @Global
+  Résout une désignation d'objet (forme du scénario, handle ou
+  description) dans le document actif.
+  @Param designation any: (handle "h"), (uuid "u"), (bloc "NOM" [etiquette
+    valeur]), (objet-proche (x y) ["CALQUE"]), (dernier), handle ou
+    description.
+  @Returns list: description (voir tv:objet), ou nil si l'objet est
+    introuvable ou la désignation invalide.
+|;
+(defun tv:resoudre (designation / r)
+  (setq r (vl-catch-all-apply 'tv:objet (list designation)))
+  (if (vl-catch-all-error-p r) nil r))
 
 ;|
   @Global
@@ -1046,14 +1110,22 @@
   @Param marge real: part de la vue laissée libre de chaque côté, dans [0, 0.5[.
   @Returns list: (centre-scu hauteur) de la vue obtenue (VIEWCTR VIEWSIZE).
 |;
-(defun tv:zoom-objet (objet marge / designe boite fenetre r)
+(defun tv:zoom-objet (objet marge / designe)
   (setq designe (tv--designer objet))
   (if (not (tv--document-actif-p (car designe)))
     (tv--erreur "tv:zoom-objet : l'objet n'est pas dans le document actif"))
-  (setq boite (tv--boite (cadr designe)))
+  (tv--zoomer-boite (tv--boite-objet (cadr designe)) marge))
+
+(defun tv--boite-objet (ename / boite)
+  ;; Boîte englobante en SCG, ou boîte réduite au point d'insertion.
+  (setq boite (tv--boite ename))
   (if (null boite)
-    (setq boite (list (tv--point-scg 10 (entget (cadr designe)))
-                      (tv--point-scg 10 (entget (cadr designe))))))
+    (setq boite (list (tv--point-scg 10 (entget ename))
+                      (tv--point-scg 10 (entget ename)))))
+  boite)
+
+(defun tv--zoomer-boite (boite marge / fenetre r)
+  ;; Zoome la vue courante sur BOITE (SCG) : (VIEWCTR VIEWSIZE).
   (setq fenetre (tv--fenetre-zoom boite (float marge)))
   (setq r (vl-catch-all-apply
             'vla-zoomwindow
@@ -1061,6 +1133,95 @@
   (if (vl-catch-all-error-p r)
     (command-s "_.ZOOM" "_W" (trans (car fenetre) 0 1) (trans (cadr fenetre) 0 1)))
   (list (getvar "VIEWCTR") (getvar "VIEWSIZE")))
+
+;;; Fonctions écran du pilote (validation.ahk) : elles rendent
+;;; (x y largeur hauteur), le point en pixels du canevas puis SCREENSIZE ;
+;;; le pilote retrouve le canevas comme la fenêtre enfant dont la zone
+;;; client a cette taille, et ajoute son origine à l'écran.
+
+(defun tv--ecran-et-taille (point / taille)
+  (setq taille (getvar "SCREENSIZE"))
+  (append (tv:ecran point)
+          (list (fix (+ 0.5 (car taille))) (fix (+ 0.5 (cadr taille))))))
+
+(defun tv--etendre-boite (boite point)
+  ;; Plus petite boîte contenant BOITE et POINT (SCG).
+  (list (mapcar 'min (car boite) point)
+        (mapcar 'max (cadr boite) point)))
+
+(defun tv--point-a-cliquer (ename / objet debut fin point boite)
+  ;; Point du SCG où un clic sélectionne l'objet : milieu (en paramètre)
+  ;; d'une courbe, sinon centre de la boîte englobante, sinon point
+  ;; d'insertion. Pour un bloc, le centre de la boîte peut tomber dans un
+  ;; vide de sa géométrie.
+  (setq objet (tv--essayer 'vlax-ename->vla-object (list ename)))
+  (if objet
+    (progn
+      (setq debut (tv--essayer 'vlax-curve-getstartparam (list objet))
+            fin (tv--essayer 'vlax-curve-getendparam (list objet)))
+      (if (and (numberp debut) (numberp fin))
+        (setq point (tv--essayer 'vlax-curve-getpointatparam
+                                 (list objet (/ (+ debut fin) 2.0)))))))
+  (if (null point)
+    (progn
+      (setq boite (tv--boite ename))
+      (if boite
+        (setq point (mapcar '(lambda (tv--a tv--b) (/ (+ tv--a tv--b) 2.0))
+                            (car boite) (cadr boite))))))
+  (if (null point) (setq point (tv--point-scg 10 (entget ename))))
+  point)
+
+;|
+  @Global
+  Pixels du canevas d'un point du monde, sans zoom (destination d'une
+  poignée cliquée ou glissée, calculée avant l'activation de la poignée).
+  @Param point list: (x y) ou (x y z) en SCG.
+  @Returns list: (x y largeur hauteur) : le point en pixels du canevas,
+    puis SCREENSIZE.
+|;
+(defun tv:ecran-point (point)
+  (tv--ecran-et-taille (mapcar 'float point)))
+
+;|
+  @Global
+  Zoome sur un objet du document actif (marge *tv:marge-zoom*), puis rend
+  les pixels du canevas du point à cliquer : milieu d'une courbe, sinon
+  centre de la boîte englobante, sinon point d'insertion.
+  @Param designation any: désignation d'objet (voir tv:resoudre).
+  @Returns list: (x y largeur hauteur), comme tv:ecran-point.
+|;
+(defun tv:ecran-objet (designation / designe)
+  (setq designe (tv--designer designation))
+  (if (not (tv--document-actif-p (car designe)))
+    (tv--erreur "tv:ecran-objet : l'objet n'est pas dans le document actif"))
+  (tv--zoomer-boite (tv--boite-objet (cadr designe)) *tv:marge-zoom*)
+  (tv--ecran-et-taille (tv--point-a-cliquer (cadr designe))))
+
+;|
+  @Global
+  Zoome sur l'objet d'une poignée (boîte étendue à la poignée), le
+  présélectionne pour afficher ses poignées, puis rend les pixels du
+  canevas de la poignée.
+  @Param poignee list: (poignee OBJET "attribut" "NOM"),
+    (poignee OBJET "insertion") ou (poignee OBJET "parametre" "NOM"), OBJET
+    étant une désignation d'objet (voir tv:resoudre).
+  @Returns list: (x y largeur hauteur), comme tv:ecran-point.
+|;
+(defun tv:ecran-poignee (poignee / designe point)
+  (if (/= (tv--verbe-designation poignee) "POIGNEE")
+    (tv--erreur (strcat "tv:ecran-poignee : (poignee OBJET ROLE [NOM]) attendu, reçu "
+                        (vl-prin1-to-string poignee))))
+  (setq designe (tv--designer (cadr poignee)))
+  (if (not (tv--document-actif-p (car designe)))
+    (tv--erreur "tv:ecran-poignee : l'objet n'est pas dans le document actif"))
+  (setq point (tv--chercher-poignee (tv:poignees (cadr designe))
+                                    (caddr poignee) (cadddr poignee)))
+  (if (null point)
+    (tv--erreur (strcat "poignée introuvable : " (vl-prin1-to-string poignee))))
+  (tv--zoomer-boite (tv--etendre-boite (tv--boite-objet (cadr designe)) point)
+                    *tv:marge-zoom*)
+  (tv:preselectionner (list (cadr designe)))
+  (tv--ecran-et-taille point))
 
 ;;; ------------------------------------------------------------------
 ;;; Poignées
@@ -1247,11 +1408,19 @@
   @Param nom string: nom du bloc, étiquette ou nom du paramètre.
   @Returns list: point en SCG, ou nil.
 |;
-(defun tv:poignee (objet role nom / poignee trouve)
-  (foreach poignee (tv:poignees objet)
+(defun tv:poignee (objet role nom)
+  (tv--chercher-poignee (tv:poignees objet) role nom))
+
+(defun tv--chercher-poignee (poignees role nom / poignee trouve)
+  ;; Rôle "insertion" sans nom : la poignée d'insertion d'un bloc ("bloc")
+  ;; ou d'une autre entité ("insertion").
+  (foreach poignee poignees
     (if (and (null trouve)
-             (= (strcase (car poignee)) (strcase role))
-             (= (strcase (cadr poignee)) (strcase nom)))
+             (if (and (= (strcase role) "INSERTION") (null nom))
+               (member (strcase (car poignee)) '("BLOC" "INSERTION"))
+               (and (= (strcase (car poignee)) (strcase role))
+                    nom
+                    (= (strcase (cadr poignee)) (strcase nom)))))
       (setq trouve (caddr poignee))))
   trouve)
 
@@ -1269,7 +1438,9 @@
   @Returns int: nombre d'objets présélectionnés.
 |;
 (defun tv:preselectionner (objets / jeu objet designe)
-  (if (or (= (type objets) 'STR) (tv--description-p objets))
+  (if (or (= (type objets) 'STR)
+          (tv--description-p objets)
+          (tv--designation-scenario-p objets))
     (setq objets (list objets)))
   (if (= (getvar "PICKFIRST") 0) (setvar "PICKFIRST" 1))
   (setq jeu (ssadd))

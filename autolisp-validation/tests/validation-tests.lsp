@@ -355,6 +355,90 @@
       (is-equal 1 (tv:preselectionner (tvt-handle-insert "A1")) "désignation seule"))))
 
 ;;; ------------------------------------------------------------------
+;;; Désignations du scénario et fonctions écran du pilote
+;;; ------------------------------------------------------------------
+
+(deftest
+  "tv:resoudre : désignations du scénario (handle, uuid, bloc, objet-proche, dernier)"
+  (function
+    (lambda (/ h r)
+      (tvt-dessin-pret)
+      (setq h (tvt-handle-insert "A1"))
+      (is-equal h (tv--valeur "handle" (tv:resoudre '(bloc "TVB" "NOM" "A1"))) "bloc et attribut")
+      (is-equal h (tv--valeur "handle" (tv:resoudre '(bloc "TVB"))) "premier bloc du nom")
+      (is-equal h (tv--valeur "handle" (tv:resoudre (list 'handle h))) "handle")
+      (setq r (tv:resoudre '(uuid "uuid-xdata-ligne")))
+      (is-equal "LINE" (tv--valeur "type" r) "uuid")
+      (setq r (tv:resoudre '(objet-proche (5 -29) "L2")))
+      (is (tvt-point-approx '(0.0 -30.0 0.0) (tv--valeur "insertion" r) 1.0e-9) "objet-proche sur un calque")
+      (setq r (tv:resoudre '(objet-proche (100 50))))
+      (is-equal "INSERT" (tv--valeur "type" r) "objet-proche, tout calque")
+      (is-equal (cdr (assoc 5 (entget (entlast)))) (tv--valeur "handle" (tv:resoudre '(dernier))) "dernier")
+      (is-equal h (tv--valeur "handle" (tv:objet '(bloc "TVB" "NOM" "A1"))) "tv:objet")
+      (is-equal nil (tv:resoudre '(handle "FFFFF")) "handle absent")
+      (is-equal nil (tv:resoudre '(bloc "ABSENT")) "bloc absent")
+      (is-equal nil (tv:resoudre '(inconnu 1)) "désignation invalide")
+      (signals-error (function (lambda () (tv:objet '(bloc "ABSENT")))) nil))))
+
+(deftest
+  "tv:preselectionner et tv:poignee acceptent les désignations du scénario"
+  (function
+    (lambda ()
+      (tvt-dessin-pret)
+      (is-equal 2 (tv:preselectionner '((bloc "TVB" "NOM" "A1") (uuid "uuid-xdata-ligne"))) nil)
+      (is-equal 1 (tv:preselectionner '(bloc "TVB")) "désignation seule")
+      (is (tvt-point-approx '(100.0 50.0 0.0) (tv:poignee '(bloc "TVB" "NOM" "Aé2") "insertion" nil) 1.0e-9)
+          "insertion d'un bloc")
+      (is (tvt-point-approx '(98.0 52.0 0.0) (tv:poignee '(bloc "TVB" "NOM" "Aé2") "attribut" "NOM") 1.0e-9)
+          "attribut")
+      (is (tvt-point-approx '(0.0 -10.0 0.0) (tv:poignee '(uuid "uuid-xdata-ligne") "insertion" nil) 1.0e-9)
+          "insertion d'une ligne")
+      (is-equal nil (tv:poignee '(bloc "TVB" "NOM" "A1") "parametre" "Distance") nil))))
+
+(deftest
+  "tv--point-a-cliquer : milieu d'une courbe, centre de la boîte d'un bloc"
+  (function
+    (lambda (/ d boite)
+      (tvt-dessin-pret)
+      (setq d (tv--designer '(uuid "uuid-xdata-ligne")))
+      (is (tvt-point-approx '(5.0 -10.0 0.0) (tv--point-a-cliquer (cadr d)) 1.0e-9) "ligne")
+      (setq d (tv--designer '(bloc "TVB" "NOM" "A1")))
+      (setq boite (tv--boite (cadr d)))
+      (is (tvt-point-approx (mapcar '(lambda (tvt-a tvt-b) (/ (+ tvt-a tvt-b) 2.0)) (car boite) (cadr boite))
+                            (tv--point-a-cliquer (cadr d))
+                            1.0e-9)
+          "bloc"))))
+
+(deftest
+  "tv:ecran-poignee refuse une forme invalide ou une poignée absente"
+  (function
+    (lambda ()
+      (tvt-dessin-pret)
+      (signals-error (function (lambda () (tv:ecran-poignee '(bloc "TVB")))) "pas une poignée")
+      (signals-error (function (lambda () (tv:ecran-poignee '(poignee (bloc "TVB") "attribut" "ABSENT"))))
+                     "poignée absente")
+      (signals-error (function (lambda () (tv:ecran-objet '(bloc "ABSENT")))) "objet absent"))))
+
+(deftest
+  "TVSONDE évalue telle quelle une requête du pilote (tv:repondre n 'FORME)"
+  (function
+    (lambda (/ travail requetes f)
+      (setq travail (tvt-travail "requetes-pilote"))
+      (tv:installer travail)
+      (setq requetes (strcat travail "/sonde/requetes"))
+      (tv--creer-repertoire requetes)
+      (setq f (open (strcat requetes "/12.lsp") "w"))
+      (write-line "(tv:repondre 12 '(+ 40 2))" f)
+      (close f)
+      (setq f (open (strcat requetes "/13.lsp") "w"))
+      (write-line "(tv:repondre 13 '(tv--valeur \"type\" (tv:resoudre '(bloc \"TVB\"))))" f)
+      (close f)
+      (C:TVSONDE)
+      (is-equal '("OK" "42") (tv--lire-lignes (strcat travail "/sonde/resultats/12.txt")) nil)
+      (is-equal '("OK" "\"INSERT\"") (tv--lire-lignes (strcat travail "/sonde/resultats/13.txt")) nil)
+      (tv:desinstaller))))
+
+;;; ------------------------------------------------------------------
 ;;; Vérifications autolisp-test
 ;;; ------------------------------------------------------------------
 

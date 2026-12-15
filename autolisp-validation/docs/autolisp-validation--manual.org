@@ -55,8 +55,13 @@ ceux que les scripts de l'application créent ou ouvrent après coup
 
   #+begin_src lisp
   (load "autolisp-validation/src/autolisp-validation.lsp")
+  (tv:installer "C:/.../TRAVAIL")
   (tv:charger-partout "C:/.../autolisp-validation/src/autolisp-validation.lsp")
   #+end_src
+
+  Dans cet ordre : un document où la sonde est chargée alors que
+  =tv:installer= a déjà été appelé (répertoire de travail au tableau
+  noir) installe ses propres réacteurs.
 
 =autolisp-test= n'est nécessaire qu'à =tv:verifier= : le
 =verifications.lsp= du cas le charge (=defsuite=, =deftest=).
@@ -189,9 +194,11 @@ significatifs sous AutoCAD, ce qui tronquerait les coordonnées).
 
 Les requêtes arrivent normalement par le mode détaché d'alfe (commande
 =ALFE-SERVE=). En repli, la commande =TVSONDE= traite les requêtes déposées
-dans =TRAVAIL/sonde/requetes/<n>.lsp= (une ou plusieurs formes, évaluées en
-séquence ; le résultat est celui de la dernière), par numéro croissant,
-écrit =resultats/<n>.txt= au même format et supprime la requête.
+dans =TRAVAIL/sonde/requetes/<n>.lsp=, par numéro croissant, puis
+supprime chaque requête. Le fichier contient soit la requête complète du
+pilote, =(tv:repondre n 'FORME)=, évaluée telle quelle, soit une ou
+plusieurs formes, évaluées en séquence : le résultat est alors celui de
+la dernière, écrit dans =resultats/<n>.txt= au même format.
 =(tv:traiter-requetes)= fait de même et rend le nombre de requêtes traitées.
 
 * État et documents
@@ -248,8 +255,25 @@ présents que pour un =INSERT=. Les points sont en SCG.
   courbe, sinon au point d'insertion.
 - Les recherches parcourent l'espace objet du document.
 
-*Désignation d'un objet* (argument =OBJET=) : son handle (document actif)
-ou une description (qui porte son document).
+*Désignation d'un objet* (argument =OBJET=) : son handle (document actif),
+une description (qui porte son document), ou une forme du langage de
+scénario de run-forest-run, passée citée, résolue dans le document actif :
+
+| Désignation                        | Objet                                                          |
+|------------------------------------+----------------------------------------------------------------|
+| =(handle "2A3")=                   | =tv:objet-par-handle=                                          |
+| =(uuid "...")=                     | =tv:objet-par-uuid=                                            |
+| =(bloc "NOM")=                     | premier bloc de ce nom (=tv:objets-par-bloc=, ordre du dessin) |
+| =(bloc "NOM" "ATTRIBUT" "valeur")= | premier bloc de ce nom dont l'attribut a cette valeur          |
+| =(objet-proche (x y))=             | =tv:objet-le-plus-proche=, tout calque                         |
+| =(objet-proche (x y) "CALQUE")=    | idem, sur ce calque                                            |
+| =(dernier)=                        | dernier objet créé (=entlast=)                                 |
+
+Les noms de blocs, étiquettes et valeurs restent des motifs =wcmatch=.
+
+=(tv:resoudre DESIGNATION)= rend la description de l'objet désigné, ou
+=nil= s'il est introuvable ou si la désignation est invalide ; =tv:objet=
+fait de même mais signale une erreur.
 
 * Coordonnées écran et zoom
 
@@ -273,6 +297,27 @@ de la vue (=MARGE= dans =[0, 0.5[=, part libre de chaque côté), par
 de la vue obtenue. Un objet de taille nulle donne une vue de hauteur
 =*tv:hauteur-zoom-minimale*=.
 
+Le pilote des tests (=validation.ahk= de run-forest-run) appelle trois
+fonctions qui rendent =(x y largeur hauteur)= : le point en pixels du
+canevas, puis =SCREENSIZE=. Le pilote retrouve le canevas comme la
+fenêtre enfant dont la zone client a cette taille, et ajoute son origine
+à l'écran.
+
+| Fonction                         | Effet                                                                 |
+|----------------------------------+-----------------------------------------------------------------------|
+| =(tv:ecran-objet DESIGNATION)=   | zoome sur l'objet, puis rend le point à cliquer                       |
+| =(tv:ecran-poignee POIGNEE)=     | zoome sur l'objet et sa poignée, le présélectionne, rend la poignée   |
+| =(tv:ecran-point (x y))=         | sans zoom : un point du monde (destination d'une poignée)             |
+
+- Point à cliquer d'un objet : milieu (en paramètre) d'une courbe, sinon
+  centre de la boîte englobante, sinon point d'insertion. Pour un bloc, le
+  centre de la boîte peut tomber dans un vide de sa géométrie.
+- =POIGNEE= : =(poignee OBJET "attribut" "NOM")=, =(poignee OBJET
+  "insertion")= ou =(poignee OBJET "parametre" "NOM")=, =OBJET= étant une
+  désignation d'objet.
+- Le zoom laisse =*tv:marge-zoom*= (0.25) de la vue libre de chaque
+  côté.
+
 * Poignées
 
 =(tv:poignees OBJET)= rend =((rôle nom point-SCG) ...)= :
@@ -285,7 +330,8 @@ de la vue obtenue. Un objet de taille nulle donne une vue de hauteur
 | =insertion=   | type d'entité (autres entités)  | point 10                                                    |
 
 =(tv:poignee OBJET RÔLE NOM)= rend le point de la poignée désignée (casse
-ignorée), ou =nil=. Le scénario désigne une poignée par son rôle et son nom,
+ignorée), ou =nil=. Le rôle =insertion= avec =NOM= =nil= désigne la
+poignée d'insertion de tout objet, bloc compris. Le scénario désigne une poignée par son rôle et son nom,
 puis la convertit en pixels par =tv:ecran= au moment du clic.
 
 *Paramètres de blocs dynamiques.* AutoLISP ne donne pas les points de
