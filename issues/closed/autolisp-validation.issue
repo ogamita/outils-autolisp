@@ -209,9 +209,9 @@ l'en-tête d'=outils-autolisp.alpm=.
 - Fin de ligne : sous AutoCAD 2022, =write-line= écrit =CRLF=. Mesuré
   sur les 111 lignes d'un journal, par la session qui écrit le pilote ;
   c'est le mode texte de Windows, qu'AutoLISP ne permet pas d'éviter.
-  BricsCAD n'est pas mesuré. C'est un écart au contrat, qui demande
-  =LF= : les lecteurs coupent sur =LF= et retirent un =CR= final, ce que
-  fait déjà le pilote.
+  BricsCAD n'est pas mesuré. Le contrat d'interface de la conception a
+  été amendé en conséquence : lignes terminées par =LF=, éventuellement
+  précédé de =CR= ; le pilote retire le =CR=.
 - Horodatage : =DATE= n'a que la seconde sous AutoCAD 2022 (mesuré). La
   sonde ajoute à une lecture unique de =DATE= l'écart de =MILLISECS= ;
   cette base est au tableau noir, commune aux documents.

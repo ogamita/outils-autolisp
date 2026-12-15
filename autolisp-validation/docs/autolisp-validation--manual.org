@@ -163,8 +163,9 @@ avec l'argument d'encodage du moteur. Aucun BOM n'est ainsi écrit.
 Fins de ligne : =write-line= écrit =LF= sous clautolisp, mais =CRLF= sous
 AutoCAD 2022 (mesuré : toutes les lignes du journal ; mode texte de
 Windows, qu'AutoLISP ne permet pas d'éviter). BricsCAD n'est pas encore
-mesuré. C'est un écart au contrat d'interface, qui demande =LF= : les
-lecteurs coupent sur =LF= et retirent un =CR= final.
+mesuré. Le contrat d'interface l'admet (« lignes terminées par =LF=,
+éventuellement précédé de =CR= ») : les lecteurs coupent sur =LF= et
+retirent un =CR= final.
 
 Horodatage : =DATE= n'a que la seconde sous AutoCAD 2022 (mesuré) ; la
 sonde lit =DATE= une fois puis ajoute l'écart de =MILLISECS=. Cette base

@@ -15,9 +15,9 @@ d'=autolisp-test=, hors du système parapluie =outils-autolisp=).
   où la sonde est chargée.
 - Journal =TRAVAIL/sonde/journal.txt= par réacteurs (commandes, erreurs
   Lisp, documents créés, ouverts, activés, fermés, enregistrés), au format
-  du chapitre « Contrats d'interface » de la conception, sauf les fins
-  de ligne : =CRLF= sous AutoCAD 2022 (mesuré), à retirer par les
-  lecteurs. Horodatage à la milliseconde (=DATE= + =MILLISECS=).
+  du chapitre « Contrats d'interface » de la conception (fins de ligne
+  =LF=, précédé de =CR= sous AutoCAD 2022). Horodatage à la milliseconde
+  (=DATE= + =MILLISECS=).
 - Requêtes : =tv:repondre= écrit =resultats/<n>.txt= (=OK= ou =ECHEC=,
   écriture atomique, réels en pleine précision) ; commande de repli
   =TVSONDE= pour les requêtes déposées dans =sonde/requetes/=.
