@@ -1,0 +1,176 @@
+#+TITLE: Nouveau sous-projet autolisp-validation : la sonde des tests de validation EPURE+GUI
+
+* Contexte
+
+Les tests de validation EPURE+GUI (tests de non-régression) de SCHMS+ et
+SCHME+ pilotent la CAO par son interface : un scénario exécuté par
+box-of-chocolates ouvre des documents, clique menus, ruban et dialogues,
+enregistre les dessins, et run-forest-run compare les DXF obtenus avec des
+attendus. La conception est dans run-forest-run,
+=tests-validation-epure-gui/doc/conception-tests-validation-epure-gui.md=
+(chapitres « Contrats d'interface », « La sonde Lisp », « Les poignées »,
+« Document actif », « Synchronisation, verdicts et preuves »).
+
+Le scénario a besoin, dans l'image Lisp de la CAO, d'une *sonde* : du code
+AutoLISP qui observe la CAO (journal des commandes et des documents),
+répond à des requêtes (résolution d'objets, coordonnées écran, poignées,
+vérifications autolisp-test) et enregistre les DXF. Décision D5 : un
+nouveau sous-projet =autolisp-validation= d'outils-autolisp, et non une
+extension d'=autolisp-test=.
+
+Les requêtes arrivent par le protocole d'alfe en mode détaché (issue
+=alfe-detached-mode= de clautolisp) : alfe lance la CAO, charge la sonde
+par =-l=, se déconnecte ; le scénario dépose une requête (une forme
+=(tv:...)=) et lance la commande =ALFE-SERVE= (nom proposé), qui l'évalue
+et rend la main. La sonde ne dépend pas de ce mécanisme : ses fonctions
+sont des fonctions AutoLISP ordinaires, appelables aussi par =-x= ou à la
+main.
+
+* Ce qu'il faut faire
+
+Sous-projet =autolisp-validation/= organisé comme les autres
+(=src/= ou sources à la racine comme =autolisp-test=, =docs/=, =tests/=,
+=Makefile=, =autolisp-validation.alpm= à la version de =VERSION=,
+=.ergo=). Dépendance : =autolisp-test= (vérifications). Préfixe des
+fonctions publiques : =tv:= ; préfixe des fonctions internes : =tv--=.
+Documentation des fonctions publiques en bloc =;| @Global @Param @Returns |;=.
+AutoCAD et BricsCAD, sous Windows ; les parties sans CAO testées aussi sous
+clautolisp.
+
+** 1. Installation et état partagé
+
+- =(tv:installer TRAVAIL)= : note le répertoire de travail du cas, crée
+  =TRAVAIL/sonde/= et =TRAVAIL/sonde/resultats/=, installe les réacteurs,
+  écrit =SONDE-PRETE version= dans le journal. Idempotente.
+- Présence dans *chaque* document, y compris ceux créés ou ouverts après
+  coup par les scripts de l'application (=._NEW=, =._SAVEAS=, =._close=
+  de SCHME+) : espace de noms par document sous AutoCAD, donc
+  =vl-load-all= ou un réacteur de création de document qui charge la
+  sonde ; comportement à vérifier sous BricsCAD.
+- L'état partagé entre documents (répertoire de travail, numéro de
+  requête) passe par le tableau noir (=vl-bb-set= / =vl-bb-ref=) ou par un
+  fichier, jamais par une variable d'un seul document.
+
+** 2. Journal (=TRAVAIL/sonde/journal.txt=)
+
+Un événement par ligne, UTF-8, fin de ligne LF, champs séparés par des
+tabulations : horodatage en millisecondes (=MILLISECS= ou =DATE=), type,
+champs. Écriture en ajout, fichier ouvert et fermé à chaque ligne (le
+scénario le lit pendant que la CAO tourne).
+
+| Type          | Source                                                    | Champs           |
+|---------------+-----------------------------------------------------------+------------------|
+| =CMD-DEBUT=   | réacteur de commande, début                              | nom              |
+| =CMD-FIN=     | réacteur de commande, fin                                | nom              |
+| =CMD-ANNULEE= | réacteur de commande, annulation                         | nom              |
+| =CMD-ECHEC=   | réacteur de commande, échec                              | nom              |
+| =LISP-ERREUR= | erreur AutoLISP non rattrapée (réacteur Lisp, =*error*=) | message          |
+| =DOC-CREE=    | gestionnaire de documents                                | chemin           |
+| =DOC-OUVERT=  | ouverture                                                | chemin           |
+| =DOC-ACTIVE=  | activation                                               | chemin           |
+| =DOC-FERME=   | fermeture                                                | chemin           |
+| =DOC-SAUVE=   | fin d'enregistrement                                     | chemin           |
+| =SONDE-PRETE= | =tv:installer=                                           | version          |
+
+Les réacteurs ne doivent rien changer à la CAO ni à l'application :
+aucune sortie sur la ligne de commande, aucune exception propagée, aucune
+modification de =*error*= de l'application (les erreurs Lisp de
+l'application sont observées, pas rattrapées).
+
+** 3. Requêtes et résultats
+
+- =(tv:repondre N FORME)= : évalue FORME avec =vl-catch-all-apply=,
+  écrit =TRAVAIL/sonde/resultats/N.txt= (première ligne =OK= ou =ECHEC=,
+  puis le résultat imprimé par =prin1= ou le message d'erreur), écriture
+  atomique (fichier temporaire puis =vl-file-rename=).
+- Les fonctions ci-dessous rendent des listes simples (nombres, chaînes,
+  listes) que le scénario relit.
+
+** 4. État et repos
+
+- =(tv:etat)= : =CMDACTIVE=, nom du document actif et son chemin, nombre de
+  documents, =DWGNAME=, =DBMOD=, version de la CAO et du produit.
+- =(tv:documents)= : liste des documents ouverts (nom, chemin, actif, en
+  lecture seule), par la collection =Documents= ; les autres fonctions
+  prennent un document en argument (ou =nil= pour l'actif) au lieu de
+  supposer que l'actif est le bon.
+
+** 5. Résolution d'objets
+
+Par handle, par UUID SCHMS (XDATA ou attribut, à préciser avec SCHMS+),
+par nom de bloc et valeur d'attribut, par calque et point le plus proche.
+Chaque résolution renvoie : handle, type, calque, point d'insertion, boîte
+englobante (=vla-GetBoundingBox=), et pour un bloc ses attributs (étiquette,
+valeur, point).
+
+** 6. Coordonnées écran et zoom
+
+- =(tv:zoom-objet OBJET MARGE)= : zoome pour que l'objet occupe une part
+  connue de la vue (SCHMS+ a =schms_zoom_objet= ; la sonde a sa propre
+  version, indépendante de l'application) ;
+- =(tv:ecran POINT)= : point du monde → coordonnées en pixels du *canevas*
+  (relatives à la zone de dessin) : =trans pt 0 2= (SCU → DCS), puis
+  =VIEWCTR=, =VIEWSIZE=, =SCREENSIZE=. Le scénario y ajoute l'origine de la
+  zone de dessin à l'écran, qu'il obtient par Win32. Vérifier sous les deux
+  CAO, en vue de dessus seulement (le cas d'une vue 3D est refusé).
+
+** 7. Poignées
+
+=(tv:poignees OBJET)= : liste =(role nom point-monde)= des poignées :
+
+- attribut : point d'insertion ou d'alignement de l'=ATTRIB= (codes 10 ou
+  11 selon la justification) ;
+- bloc : point d'insertion de l'=INSERT= ;
+- paramètre de bloc dynamique : position déduite de la définition du
+  paramètre et des propriétés dynamiques courantes. Ce calcul est
+  incertain : à qualifier ; si on n'y arrive pas en AutoLISP, le signaler
+  (l'alternative est une fonction .NET de test, =Entity.GetGripPoints=, hors
+  de ce sous-projet).
+
+=(tv:poignee OBJET ROLE NOM)= : la poignée désignée par son rôle et son nom.
+
+** 8. Présélection
+
+=(tv:preselectionner OBJETS)= : =sssetfirst= (poignées affichées comme après
+un clic). Tient compte de =PICKFIRST=.
+
+** 9. Vérifications
+
+=(tv:verifier "suite/test")= : exécute un test (ou une suite) autolisp-test
+du fichier =verifications.lsp= du cas, déjà chargé, et renvoie le
+résultat (réussi, échecs avec message). Réutiliser l'API d'autolisp-test,
+sans produire de JUnit ici (c'est run-forest-run qui agrège les pas).
+
+** 10. Enregistrement DXF
+
+=(tv:enregistrer-dxf DOCUMENT CHEMIN)= : enregistre le document en DXF
+dans une version fixée (paramètre, défaut : la version DXF commune aux
+deux CAO, à choisir et documenter), précision 16, sans boîte de dialogue
+(=FILEDIA=, =EXPERT= sauvegardés puis restaurés), sans changer le dessin.
+Le document prend le nom du DXF (effet de =SAVEAS=) : c'est la dernière
+action d'un cas. Renvoie le chemin écrit. Vérifier que le fichier est
+complet avant de rendre la main.
+
+La normalisation et la comparaison des DXF ne sont pas ici : elles sont
+dans run-forest-run (=comparer-dxf.py=), hors CAO.
+
+* Tests
+
+- Sans CAO (clautolisp) : conversion monde → écran sur des vues
+  construites, format du journal, écriture atomique des résultats,
+  =tv:repondre= sur succès et sur erreur, poignées d'attributs et de blocs
+  sur un dessin DXF de test.
+- Avec CAO (AutoCAD et BricsCAD, poste Windows de développement, par
+  =alfe=) : réacteurs (commande terminée, annulée, document créé par
+  =._NEW=, enregistré), présence de la sonde dans un document créé après
+  l'installation, =tv:ecran= comparé à la position réelle d'un objet
+  (capture), =tv:enregistrer-dxf= sous les deux CAO.
+
+* Fait quand
+
+- sous-projet créé, ajouté au =Makefile= racine, à =outils-autolisp.alpm=
+  et à la documentation ;
+- tests verts sous clautolisp et sur les deux CAO ;
+- version : passage à la version mineure suivante (=VERSION=, tous les
+  =.alpm=, =autolisp-test/VERSION.TXT=, =autolisp-introspection/VERSION.TXT=,
+  =make check-version-coherence=) et =RELEASE_NOTES.org=.
