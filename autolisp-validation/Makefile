@@ -61,7 +61,7 @@ test-principal-clautolisp:
 test-dxf-clautolisp:
 	@test -f $(DXF_TEST) || \
 	  { echo "test-dxf-clautolisp : $(DXF_TEST) absent, lancer d'abord test-principal-clautolisp" >&2 ; exit 1 ; }
-	TVT_SUITE=autolisp-validation-dxf $(call junit-env,clautolisp-dxf) \
+	$(call junit-env,clautolisp-dxf) TVT_SUITE=autolisp-validation-dxf \
 	  $(CLAUTOLISP) -norc --dialect $(CLAUTOLISP_DIALECT) -q --dwg $(DXF_TEST) \
 	  $(DXF_TEST_SOURCES) -x '(C:MAIN)' -x '(quit)'
 
