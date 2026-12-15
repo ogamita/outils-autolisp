@@ -108,8 +108,8 @@ Un événement par ligne, champs séparés par des tabulations :
 1797394553480<TAB>CMD-FIN<TAB>LINE
 #+end_example
 
-- horodatage : heure locale (=DATE=) en millisecondes depuis le
-  1^{er} janvier 1970 ;
+- horodatage : heure locale en millisecondes depuis le 1^{er} janvier
+  1970 (=DATE= et =MILLISECS=, voir plus bas) ;
 - type, puis un champ ; tabulations et fins de ligne du champ sont
   remplacées par des espaces.
 
@@ -160,9 +160,17 @@ Règle : la première ligne de chaque fichier (=SONDE-PRETE=, =OK=,
 =ECHEC=) est ASCII et écrite en mode simple ; les suivantes sont ajoutées
 avec l'argument d'encodage du moteur. Aucun BOM n'est ainsi écrit.
 
-Fins de ligne : =write-line= écrit =LF= sous clautolisp. Sous Windows, le
-mode texte des CAO peut écrire =CRLF= (à mesurer) : les lecteurs retirent
-un =CR= final.
+Fins de ligne : =write-line= écrit =LF= sous clautolisp, mais =CRLF= sous
+AutoCAD 2022 (mesuré : toutes les lignes du journal ; mode texte de
+Windows, qu'AutoLISP ne permet pas d'éviter). BricsCAD n'est pas encore
+mesuré. C'est un écart au contrat d'interface, qui demande =LF= : les
+lecteurs coupent sur =LF= et retirent un =CR= final.
+
+Horodatage : =DATE= n'a que la seconde sous AutoCAD 2022 (mesuré) ; la
+sonde lit =DATE= une fois puis ajoute l'écart de =MILLISECS=. Cette base
+est au tableau noir, commune à tous les documents : les horodatages ont
+la milliseconde et suivent l'ordre des événements. Ils peuvent retarder
+d'au plus une seconde sur l'heure réelle.
 
 * Requêtes et résultats
 

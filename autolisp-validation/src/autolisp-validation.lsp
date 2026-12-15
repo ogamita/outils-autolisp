@@ -318,8 +318,32 @@
 ;;; Un événement par ligne : horodatage<TAB>TYPE<TAB>champ. L'horodatage
 ;;; est l'heure locale (DATE) en millisecondes depuis le 1er janvier 1970.
 
-(defun tv--maintenant-ms ()
+(defun tv--date-ms ()
+  ;; Heure locale en millisecondes depuis 1970, par DATE (jour julien).
   (* (- (getvar "DATE") 2440587.5) 86400000.0))
+
+(defun tv--maintenant-ms (/ ms base-date base-ms)
+  ;; DATE n'a que la seconde sous AutoCAD 2022 (mesuré) ; MILLISECS a la
+  ;; milliseconde mais compte depuis le démarrage du système. Horodatage :
+  ;; DATE lu une fois, plus l'écart de MILLISECS depuis cette lecture. La
+  ;; base est au tableau noir, commune à tous les documents : l'ordre des
+  ;; horodatages suit celui des événements. Nouvelle base si MILLISECS a
+  ;; rebouclé (entier 32 bits) ou faute de MILLISECS.
+  (setq ms (getvar "MILLISECS"))
+  (if (not (numberp ms))
+    (tv--date-ms)
+    (progn
+      (setq base-date (vl-bb-ref '*tv-horloge-date*)
+            base-ms (vl-bb-ref '*tv-horloge-ms*))
+      (if (or (not (numberp base-date))
+              (not (numberp base-ms))
+              (< ms base-ms))
+        (progn
+          (setq base-date (tv--date-ms)
+                base-ms ms)
+          (vl-bb-set '*tv-horloge-date* base-date)
+          (vl-bb-set '*tv-horloge-ms* base-ms)))
+      (+ base-date (- ms base-ms)))))
 
 (defun tv--nettoyer-champ (chaine)
   ;; Un champ ne doit contenir ni tabulation ni fin de ligne.

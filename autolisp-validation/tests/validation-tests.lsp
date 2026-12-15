@@ -354,6 +354,20 @@
       (is-equal 2 (sslength (cadr (ssgetfirst))) nil)
       (is-equal 1 (tv:preselectionner (tvt-handle-insert "A1")) "désignation seule"))))
 
+(deftest
+  "tv--maintenant-ms : base au tableau noir, croissant, nouvelle base si MILLISECS reboucle"
+  (function
+    (lambda (/ t1 t2)
+      (setq t1 (tv--maintenant-ms))
+      (setq t2 (tv--maintenant-ms))
+      (is (>= t2 t1) "croissant")
+      (is (numberp (vl-bb-ref '*tv-horloge-ms*)) "base au tableau noir")
+      ;; MILLISECS inférieur à la base : rebouclage simulé.
+      (vl-bb-set '*tv-horloge-ms* (+ (getvar "MILLISECS") 1000000))
+      (setq t1 (tv--maintenant-ms))
+      (is (< (abs (- t1 (tv--date-ms))) 2000.0) "nouvelle base proche de DATE")
+      (is (<= (vl-bb-ref '*tv-horloge-ms*) (getvar "MILLISECS")) "base remise à MILLISECS"))))
+
 ;;; ------------------------------------------------------------------
 ;;; Désignations du scénario et fonctions écran du pilote
 ;;; ------------------------------------------------------------------
