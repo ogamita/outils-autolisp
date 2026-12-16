@@ -6,7 +6,7 @@
 ;;;;        (alpm-load-system "csharp-hash-table")
 (alpm-define-system 1
  '(name        "csharp-hash-table"
-   version     "1.12.2"
+   version     "1.13.0"
    description "Hash tables backed by a .NET DLL (same API as autolisp-hash-table, ch- prefix)."
    encoding    "utf-8"
    pathname    "src/lisp"
