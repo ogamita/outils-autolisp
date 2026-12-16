@@ -23,5 +23,14 @@ for file in autolisp-introspection/VERSION.TXT autolisp-test/VERSION.TXT; do
         fail=1
     fi
 done
+# Version annoncée par la sonde (SONDE-PRETE) : celle de la publication.
+file=autolisp-validation/src/autolisp-validation.lsp
+if [ -f "$file" ]; then
+    actual=$(sed -n 's/^(setq \*tv:version\* "\([^"]*\)").*/\1/p' "$file" | tr -d '\r')
+    if [ "$actual" != "$version" ]; then
+        printf 'FAIL: %s: *tv:version* %s (attendu: %s)\n' "$file" "$actual" "$version" >&2
+        fail=1
+    fi
+fi
 [ "$fail" -eq 0 ] || exit 1
 printf 'Versions de publication cohérentes: %s\n' "$version"

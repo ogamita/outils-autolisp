@@ -34,3 +34,6 @@ edward/bin/*
 
 # Workdirs des tests lancés par autolisp-test.mk (journaux, statut).
 .autolisp-workdir/
+
+# Répertoires de travail des tests d'autolisp-validation.
+autolisp-validation/tests/.travail/

@@ -1,0 +1,493 @@
+#+TITLE: Manuel utilisateur de autolisp-validation
+#+AUTHOR: SNCF Réseau
+#+LANGUAGE: fr
+#+OPTIONS: toc:2 num:t
+#+TEXINFO_FILENAME: autolisp-validation.info
+#+TEXINFO_DIR_CATEGORY: outils-autolisp
+#+TEXINFO_DIR_TITLE: autolisp-validation: (autolisp-validation)
+#+TEXINFO_DIR_DESC: Probe of the EPURE+GUI validation tests (AutoLISP side).
+
+* Objet
+
+=autolisp-validation= est la *sonde* des tests de validation EPURE+GUI :
+les tests de non-régression de SCHMS+ et SCHME+ qui pilotent la CAO
+(AutoCAD ou BricsCAD, avec EPURE) par son interface. Un scénario
+(box-of-chocolates, =validation.ahk=) clique et remplit les dialogues ;
+run-forest-run compare ensuite les DXF enregistrés à des attendus.
+
+La sonde est le code AutoLISP chargé dans l'image Lisp de la CAO. Elle est
+*passive* : rien ne tourne entre deux requêtes, l'interface reste libre.
+
+- Elle *observe* la CAO par des réacteurs qui écrivent un journal
+  (commandes, erreurs Lisp, documents).
+- Elle *répond* aux requêtes du scénario : état, documents, résolution
+  d'objets, coordonnées écran et zoom, poignées, présélection,
+  vérifications =autolisp-test=, enregistrement DXF.
+
+La conception d'ensemble est dans run-forest-run,
+=tests-validation-epure-gui/doc/conception-tests-validation-epure-gui.md=
+(chapitres « Contrats d'interface », « La sonde Lisp », « Les poignées »,
+« Document actif »). Les formats du journal et des résultats décrits
+ci-dessous sont ceux du chapitre « Contrats d'interface » : les changer
+demande de changer ce contrat.
+
+Préfixes : =tv:= pour les fonctions publiques, =tv--= pour les fonctions
+internes. Les fonctions publiques ne rendent que des données simples
+(chaînes, nombres, listes), jamais un nom d'entité ni un objet VLA.
+
+* Chargement
+
+La sonde tient en un seul fichier, =src/autolisp-validation.lsp=, pour
+pouvoir être chargée par =vl-load-all= dans tous les documents, y compris
+ceux que les scripts de l'application créent ou ouvrent après coup
+(=._NEW=, =._SAVEAS=, =._close= de SCHME+).
+
+- par alfe, en mode détaché : =-l autolisp-validation.lsp= et
+  =vl-load-all= (voir le mode détaché d'alfe dans la conception) ;
+- par ALPM :
+
+  #+begin_src lisp
+  (alpm-register-directory "/chemin/vers/outils-autolisp" nil)
+  (alpm-load-system "autolisp-validation" nil)   ; charge aussi autolisp-test
+  #+end_src
+
+- à la main, dans tous les documents :
+
+  #+begin_src lisp
+  (load "autolisp-validation/src/autolisp-validation.lsp")
+  (tv:installer "C:/.../TRAVAIL")
+  (tv:charger-partout "C:/.../autolisp-validation/src/autolisp-validation.lsp")
+  #+end_src
+
+  Dans cet ordre : un document où la sonde est chargée alors que
+  =tv:installer= a déjà été appelé (répertoire de travail au tableau
+  noir) installe ses propres réacteurs.
+
+=autolisp-test= n'est nécessaire qu'à =tv:verifier= : le
+=verifications.lsp= du cas le charge (=defsuite=, =deftest=).
+
+* Installation et état partagé
+
+#+begin_src lisp
+(tv:installer "C:/.../validation-bricscad/13101")
+#+end_src
+
+=tv:installer= :
+
+1. note le répertoire de travail du cas (=TRAVAIL=) au *tableau noir*
+   (=vl-bb-set=) ;
+2. crée =TRAVAIL/sonde/= et =TRAVAIL/sonde/resultats/= ;
+3. installe les réacteurs dans le document courant ;
+4. écrit =SONDE-PRETE version= au journal.
+
+Elle est idempotente : la rappeler ne double pas les réacteurs.
+
+*Un espace Lisp par document.* Sous AutoCAD, chaque document a son propre
+espace de noms : une variable posée dans un document n'existe pas dans les
+autres. L'état partagé (répertoire de travail, dernière ligne du journal
+pour le dédoublonnage) passe donc par le tableau noir. Quand la sonde est
+chargée dans un document alors qu'elle est déjà installée (=vl-load-all=,
+document ouvert après l'installation), ce document installe ses propres
+réacteurs au chargement. Le comportement de BricsCAD (espace partagé ou
+non) est à qualifier ; le dédoublonnage du journal couvre le cas où un même
+événement serait notifié dans plusieurs espaces.
+
+=(tv:desinstaller)= retire les réacteurs de la sonde de l'espace de noms
+courant et rend leur nombre.
+
+* Journal
+
+Fichier =TRAVAIL/sonde/journal.txt=, lu par =validation.ahk= et le
+surveillant de dialogues pendant que la CAO tourne : il est ouvert et fermé
+à chaque ligne, en ajout.
+
+Un événement par ligne, champs séparés par des tabulations :
+
+#+begin_example
+1797394553123<TAB>CMD-DEBUT<TAB>LINE
+1797394553480<TAB>CMD-FIN<TAB>LINE
+#+end_example
+
+- horodatage : heure locale en millisecondes depuis le 1^{er} janvier
+  1970 (=DATE= et =MILLISECS=, voir plus bas) ;
+- type, puis un champ ; tabulations et fins de ligne du champ sont
+  remplacées par des espaces.
+
+| Type          | Source                                         | Champ   |
+|---------------+------------------------------------------------+---------|
+| =CMD-DEBUT=   | réacteur de commande, début                    | nom     |
+| =CMD-FIN=     | réacteur de commande, fin                      | nom     |
+| =CMD-ANNULEE= | réacteur de commande, annulation               | nom     |
+| =CMD-ECHEC=   | réacteur de commande, échec                    | nom     |
+| =LISP-ERREUR= | réacteur Lisp, évaluation interrompue          | message |
+| =DOC-CREE=    | document créé (pas encore de fichier)          | nom     |
+| =DOC-OUVERT=  | document créé depuis un fichier                | chemin  |
+| =DOC-ACTIVE=  | document devenu courant                        | chemin  |
+| =DOC-FERME=   | document sur le point d'être détruit           | chemin  |
+| =DOC-SAUVE=   | fin d'enregistrement                           | chemin  |
+| =SONDE-PRETE= | =tv:installer=                                 | version |
+
+Le chemin d'un document jamais enregistré est son nom. Les chemins sont
+écrits avec des =/=.
+
+=DOC-CREE= et =DOC-OUVERT= sont écrits une fois par document, au premier
+des deux événements « document créé » et « document devenu courant » :
+AutoCAD 2022 ne déclenche pas le premier (mesuré, pour =._NEW= tapé comme
+pour =vla-add=), BricsCAD le déclenche juste avant le second. La sonde
+garde au tableau noir les documents déjà vus : ceux ouverts à
+l'installation, ceux déjà signalés et ceux enregistrés. Un document fermé
+en sort.
+
+=(tv:journaliser TYPE CHAMP)= ajoute un événement (marqueur posé par le
+scénario, par exemple).
+
+Les réacteurs ne changent rien à la CAO ni à l'application : aucune sortie
+sur la ligne de commande, aucune erreur propagée (chaque rappel est sous
+=vl-catch-all-apply=), aucune modification de =*error*=. Conséquence : le
+réacteur Lisp ne connaît pas le message d'une erreur de l'application ;
+=LISP-ERREUR= porte « évaluation interrompue (ERRNO=n) ». Le message reste
+dans l'historique de la ligne de commande (=LOGFILEON=, preuves du cas).
+
+Deux lignes identiques (même journal, même type, même champ) à moins de
+=*tv:fenetre-doublons*= millisecondes (100 par défaut) ne sont écrites
+qu'une fois.
+
+** Encodage
+
+Les fichiers sont en UTF-8 sans BOM. L'argument d'encodage d'=open=
+dépend du moteur (mesures de la spécification AutoLISP de clautolisp) :
+
+- AutoCAD, =LISPSYS= 1 ou 2 : =(open f m "utf8")= ;
+- AutoCAD, =LISPSYS= 0 : pas d'argument d'encodage possible, le fichier
+  est écrit en cp1252 : *écart au contrat* pour les caractères non ASCII ;
+- BricsCAD sous Windows : mode =",ccs=UTF-8"= ; il écrit un BOM dans un
+  fichier vide, d'où la règle suivante ;
+- clautolisp : =(open f m "utf8")=.
+
+Règle : la première ligne de chaque fichier (=SONDE-PRETE=, =OK=,
+=ECHEC=) est ASCII et écrite en mode simple ; les suivantes sont ajoutées
+avec l'argument d'encodage du moteur. Aucun BOM n'est ainsi écrit.
+
+Fins de ligne : =write-line= écrit =LF= sous clautolisp, mais =CRLF= sous
+AutoCAD 2022 (mesuré : toutes les lignes du journal ; mode texte de
+Windows, qu'AutoLISP ne permet pas d'éviter) et sous BricsCAD V25
+(mesuré). Le contrat d'interface l'admet (« lignes terminées par =LF=,
+éventuellement précédé de =CR= ») : les lecteurs coupent sur =LF= et
+retirent un =CR= final.
+
+Horodatage : =DATE= n'a que la seconde sous AutoCAD 2022 (mesuré) ; la
+sonde lit =DATE= une fois puis ajoute l'écart de =MILLISECS=. Cette base
+est au tableau noir, commune à tous les documents : les horodatages ont
+la milliseconde et suivent l'ordre des événements. Ils peuvent retarder
+d'au plus une seconde sur l'heure réelle.
+
+* Requêtes et résultats
+
+#+begin_src lisp
+(tv:repondre 12 '(tv:etat))
+#+end_src
+
+=(tv:repondre N FORME)= évalue =FORME= sous =vl-catch-all-apply= et écrit
+=TRAVAIL/sonde/resultats/N.txt= :
+
+#+begin_example
+OK
+(("cmdactive" 0) ("document" "13101.dwg") ...)
+#+end_example
+
+ou
+
+#+begin_example
+ECHEC
+autolisp-validation: document introuvable : x.dwg
+#+end_example
+
+Le fichier est écrit dans =N.tmp= puis renommé : un lecteur ne voit jamais
+un résultat partiel. Une requête rejouée remplace son résultat.
+
+La valeur est imprimée par =(tv:imprimer VALEUR)= : comme =prin1=, mais
+les réels en pleine précision (=prin1= n'en garde que 6 chiffres
+significatifs sous AutoCAD, ce qui tronquerait les coordonnées).
+
+Les requêtes arrivent normalement par le mode détaché d'alfe (commande
+=ALFE-SERVE=). En repli, la commande =TVSONDE= traite les requêtes déposées
+dans =TRAVAIL/sonde/requetes/<n>.lsp=, par numéro croissant, puis
+supprime chaque requête. Le fichier contient soit la requête complète du
+pilote, =(tv:repondre n 'FORME)=, évaluée telle quelle, soit une ou
+plusieurs formes, évaluées en séquence : le résultat est alors celui de
+la dernière, écrit dans =resultats/<n>.txt= au même format.
+=(tv:traiter-requetes)= fait de même et rend le nombre de requêtes traitées.
+
+* État et documents
+
+=(tv:etat)= :
+
+#+begin_example
+(("cmdactive" 0) ("document" "13101.dwg") ("chemin" "C:/.../13101.dwg")
+ ("documents" 1) ("dwgname" "13101.dwg") ("dbmod" 0) ("acadver" "25.0s (LMS Tech)")
+ ("produit" "BricsCAD") ("cao" "bricscad") ("sonde" "1.13.0"))
+#+end_example
+
+=(tv:documents)= : =((nom chemin actif lecture-seule) ...)=, par la
+collection =Documents= ; =actif= et =lecture-seule= valent 1 ou 0, =chemin=
+vaut ="" pour un document jamais enregistré.
+
+*Désignation d'un document* (argument =DOC= des fonctions qui suivent) :
+=nil= pour le document actif, son nom, son chemin complet ou un motif
+=wcmatch= de son nom (casse ignorée).
+
+* Résolution d'objets
+
+Chaque résolution rend une *description* :
+
+#+begin_example
+(("document" "13101.dwg") ("handle" "1E") ("type" "INSERT") ("calque" "L1")
+ ("insertion" (10.0 20.0 0.0)) ("boite" ((7.9 17.9 0.0) (12.0 21.5 0.0)))
+ ("bloc" "PIEDSIG")
+ ("attributs" (("NOM" "A1" (11.0 21.0 0.0) "1F") ...)))
+#+end_example
+
+=bloc= (nom effectif, celui de la définition d'un bloc dynamique) et
+=attributs= (étiquette, valeur, point de la poignée, handle) ne sont
+présents que pour un =INSERT=. Les points sont en SCG.
+
+| Fonction                                                 | Rend                                    |
+|----------------------------------------------------------+-----------------------------------------|
+| =(tv:objet-par-handle DOC HANDLE)=                       | description, ou =nil=                   |
+| =(tv:objet-par-uuid DOC UUID)=                           | description, ou =nil=                   |
+| =(tv:objets-par-bloc DOC NOM-BLOC ETIQUETTE VALEUR)=     | liste de descriptions                   |
+| =(tv:objet-le-plus-proche DOC CALQUE POINT)=             | description + =("distance" d)=, ou =nil= |
+| =(tv:objet OBJET)=                                       | description                             |
+
+- =tv:objets-par-bloc= : =NOM-BLOC=, =ETIQUETTE= et =VALEUR= sont des
+  motifs =wcmatch=, casse ignorée ; =ETIQUETTE= =nil= ne filtre pas sur
+  les attributs.
+- =tv:objet-par-uuid= : SCHMS+ range l'UUID d'un objet dans ses xdata
+  (application =SCHMSPLUS=, champ =(1000 . "UUID")= suivi de
+  =(1000 . valeur)=) ; seul le premier niveau compte (pas les objets
+  imbriqués entre =(1002 . "{")= et =(1002 . "}")=). À défaut, un attribut
+  d'étiquette =UUID=. Les listes =*tv:applis-uuid*= et
+  =*tv:etiquettes-uuid*= sont modifiables.
+- =tv:objet-le-plus-proche= : distance au point le plus proche d'une
+  courbe, sinon au point d'insertion.
+- Les recherches parcourent l'espace objet du document.
+
+*Désignation d'un objet* (argument =OBJET=) : son handle (document actif),
+une description (qui porte son document), ou une forme du langage de
+scénario de run-forest-run, passée citée, résolue dans le document actif :
+
+| Désignation                        | Objet                                                          |
+|------------------------------------+----------------------------------------------------------------|
+| =(handle "2A3")=                   | =tv:objet-par-handle=                                          |
+| =(uuid "...")=                     | =tv:objet-par-uuid=                                            |
+| =(bloc "NOM")=                     | premier bloc de ce nom (=tv:objets-par-bloc=, ordre du dessin) |
+| =(bloc "NOM" "ATTRIBUT" "valeur")= | premier bloc de ce nom dont l'attribut a cette valeur          |
+| =(objet-proche (x y))=             | =tv:objet-le-plus-proche=, tout calque                         |
+| =(objet-proche (x y) "CALQUE")=    | idem, sur ce calque                                            |
+| =(dernier)=                        | dernier objet créé (=entlast=)                                 |
+
+Les noms de blocs, étiquettes et valeurs restent des motifs =wcmatch=.
+
+=(tv:resoudre DESIGNATION)= rend la description de l'objet désigné, ou
+=nil= s'il est introuvable ou si la désignation est invalide ; =tv:objet=
+fait de même mais signale une erreur.
+
+* Coordonnées écran et zoom
+
+=(tv:ecran POINT)= convertit un point du SCG en pixels *du canevas* (zone
+de dessin, origine en haut à gauche, =y= vers le bas) de la vue courante du
+document actif : =(x y)= entiers. Le scénario y ajoute l'origine de la
+zone de dessin à l'écran, qu'il obtient par Win32 ou UI Automation.
+
+Calcul : le point passe en SCA (=trans pt 0 2=) ; le centre de la vue
+(=VIEWCTR=, exprimé en SCU) aussi (=trans ctr 1 2=) ; l'échelle est
+=SCREENSIZE= (hauteur en pixels) / =VIEWSIZE= (hauteur de la vue en unités
+du dessin). Seule la vue de dessus est prise en charge : une vue 3D est
+refusée (erreur).
+
+=(tv:dcs->canevas POINT-SCA CENTRE-SCA HAUTEUR TAILLE)= est la conversion
+pure, sans CAO.
+
+=(tv:zoom-objet OBJET MARGE)= zoome pour que l'objet occupe =1 - 2 MARGE=
+de la vue (=MARGE= dans =[0, 0.5[=, part libre de chaque côté), par
+=ZoomWindow= (ActiveX) ou la commande =ZOOM= ; rend =(centre-SCU hauteur)=
+de la vue obtenue. Un objet de taille nulle donne une vue de hauteur
+=*tv:hauteur-zoom-minimale*=.
+
+Le pilote des tests (=validation.ahk= de run-forest-run) appelle trois
+fonctions qui rendent =(x y largeur hauteur)= : le point en pixels du
+canevas, puis =SCREENSIZE=. Le pilote retrouve le canevas comme la
+fenêtre enfant dont la zone client a cette taille, et ajoute son origine
+à l'écran.
+
+| Fonction                         | Effet                                                                 |
+|----------------------------------+-----------------------------------------------------------------------|
+| =(tv:ecran-objet DESIGNATION)=   | zoome sur l'objet, puis rend le point à cliquer                       |
+| =(tv:ecran-poignee POIGNEE)=     | zoome sur l'objet et sa poignée, le présélectionne, rend la poignée   |
+| =(tv:ecran-point (x y))=         | sans zoom : un point du monde (destination d'une poignée)             |
+
+- Point à cliquer d'un objet : milieu (en paramètre) d'une courbe, sinon
+  centre de la boîte englobante, sinon point d'insertion. Pour un bloc, le
+  centre de la boîte peut tomber dans un vide de sa géométrie.
+- =POIGNEE= : =(poignee OBJET "attribut" "NOM")=, =(poignee OBJET
+  "insertion")= ou =(poignee OBJET "parametre" "NOM")=, =OBJET= étant une
+  désignation d'objet.
+- Le zoom laisse =*tv:marge-zoom*= (0.25) de la vue libre de chaque
+  côté.
+
+* Poignées
+
+=(tv:poignees OBJET)= rend =((rôle nom point-SCG) ...)= :
+
+| Rôle          | Nom                             | Point                                                       |
+|---------------+---------------------------------+-------------------------------------------------------------|
+| =bloc=        | nom effectif du bloc            | point d'insertion de l'=INSERT=                             |
+| =attribut=    | étiquette                       | 10 si justifié à gauche (72 = 0 et 74 = 0), 11 sinon        |
+| =parametre=   | nom de la propriété dynamique   | voir ci-dessous : *à qualifier*                             |
+| =insertion=   | type d'entité (autres entités)  | point 10                                                    |
+
+=(tv:poignee OBJET RÔLE NOM)= rend le point de la poignée désignée (casse
+ignorée), ou =nil=. Le rôle =insertion= avec =NOM= =nil= désigne la
+poignée d'insertion de tout objet, bloc compris. Le scénario désigne une poignée par son rôle et son nom,
+puis la convertit en pixels par =tv:ecran= au moment du clic.
+
+*Paramètres de blocs dynamiques.* AutoLISP ne donne pas les points de
+poignée. La sonde lit le graphe d'évaluation de la *définition* du bloc
+(dictionnaire d'extension du =BLOCK_RECORD=, =ACAD_ENHANCEDBLOCK=) : chaque
+paramètre (=BLOCK*PARAMETER=, nom = sa propriété, code 305) désigne ses
+poignées par leur identifiant (codes 91) ; chaque poignée (=BLOCK*GRIP=) a
+sa position en coordonnées du bloc (code 1010), transformée par l'=INSERT=.
+
+- Paramètre linéaire : la poignée d'extrémité est recalculée à partir de
+  la valeur courante de la propriété (=GetDynamicBlockProperties=) :
+  base + direction × valeur.
+- Autres paramètres (point, XY, rotation, polaire, symétrie, visibilité,
+  consultation) : position de la définition, exacte seulement si
+  l'instance n'a pas été modifiée.
+
+Les valeurs courantes d'une instance sont aussi rangées dans son
+dictionnaire d'extension (=AcDbBlockRepresentation/AppDataCache/
+ACAD_ENHANCEDBLOCKDATA=), sous un format non documenté : non lu. Ce calcul
+n'est *pas qualifié* sur CAO. S'il s'avère insuffisant, l'alternative est
+une petite fonction .NET de test (=Entity.GetGripPoints=, AutoCAD et BRX)
+appelée depuis la sonde, hors de ce sous-projet.
+
+* Présélection
+
+=(tv:preselectionner OBJETS)= présélectionne des objets du document actif
+(=sssetfirst=) : leurs poignées s'affichent comme après un clic. =OBJETS=
+est une désignation ou une liste de désignations. Si =PICKFIRST= vaut 0,
+la sonde le met à 1 (sans quoi =sssetfirst= n'affiche rien). Rend le nombre
+d'objets présélectionnés.
+
+* Vérifications
+
+=(tv:verifier "suite")= ou =(tv:verifier "suite/test")= exécute une suite
+ou un test =autolisp-test= déjà chargé (le =verifications.lsp= du cas), par
+=t:run-test=, sans rapport JUnit ni sortie console du framework (c'est
+run-forest-run qui agrège les pas) :
+
+#+begin_example
+("echec" 3 1 1 0 1
+ (("cas" "passe" "ok" nil)
+  ("cas" "echoue" "echec" "TEST-FAIL: ...")
+  ("cas" "omis" "omis" "pas ici")))
+#+end_example
+
+soit =(verdict total ok echecs erreurs omis détails)=, verdict ="reussi"=
+ou ="echec"=, statut de chaque test parmi ="ok"=, ="echec"=, ="erreur"=,
+="omis"=.
+
+* Enregistrement DXF
+
+=(tv:enregistrer-dxf DOC CHEMIN)= enregistre le document en DXF ASCII
+(=SaveAs= ActiveX), dans la version =*tv:version-dxf*= :
+
+- défaut ="2018"= (=AC1032=), la plus récente écrite par AutoCAD (2018 et
+  suivants) et BricsCAD (V18 et suivants), en UTF-8 ; autres valeurs :
+  ="2013"=, ="2010"=, ="2007"=, ="2004"=, ="2000"=, ="R12"= ;
+- =FILEDIA= et =EXPERT= sauvegardés, mis à 0 et 5, puis restaurés ;
+- un fichier existant est remplacé ; le dessin n'est pas modifié ;
+- le document prend le nom du DXF (effet de =SAVEAS=) : c'est la dernière
+  action d'un cas ;
+- le fichier est relu : il doit se terminer par =EOF=.
+
+Rend le chemin écrit. La précision (16 décimales) est celle de =SaveAs= :
+à vérifier sur chaque CAO. La normalisation et la comparaison des DXF ne
+sont pas ici : elles sont dans run-forest-run (=comparer-dxf.py=).
+
+* Tests
+
+** Sans CAO
+
+#+begin_src sh
+make -C autolisp-validation test-clautolisp
+#+end_src
+
+sous clautolisp (dialecte =bricscad=, =-norc=), dans l'ordre :
+
+1. =tests/validation-tests.lsp= : conversion monde → écran sur des vues
+   construites, fenêtre de zoom, impression des réels, installation et
+   journal, =tv:repondre= sur succès et sur erreur, =TVSONDE=, état et
+   documents, résolutions, poignées d'attributs et de blocs (tournés, mis à
+   l'échelle), présélection, =tv:verifier=, enregistrement DXF ; le dessin
+   de test est construit par =tests/donnees/fabriquer-dessin.lsp= ;
+2. =tests/dxf-tests.lsp= : poignées et résolutions sur ce dessin enregistré
+   en DXF puis rouvert (=clautolisp --dwg=) ;
+3. =tests/test_fichiers.py= : octets du journal et des résultats (UTF-8
+   sans BOM, LF, tabulations, =OK=/=ECHEC=, pas de fichier temporaire).
+
+Ce que clautolisp ne permet pas de tester : les réacteurs (=command-s=
+n'y déclenche pas les réacteurs de commande), les coordonnées écran sur une
+vue réelle (=VIEWSIZE= y vaut 0), =ZoomWindow=, les poignées de paramètres
+dynamiques (pas de bloc dynamique fabriqué ici).
+
+** Avec CAO
+
+Sur le poste Windows de développement, AutoCAD et BricsCAD lancés par
+alfe, avec l'interface graphique (le mode batch d'alfe n'a pas de vue) :
+
+- réacteurs : commande terminée et annulée, document créé par =._NEW=,
+  enregistré, fermé ; une seule ligne par événement avec deux documents
+  ouverts ;
+- présence de la sonde dans un document créé après l'installation ;
+- encodage et fins de ligne réels du journal ;
+- =tv:ecran= comparé à la position réelle d'un objet (capture) ;
+- =tv:enregistrer-dxf= : version, précision et encodage du DXF.
+
+Ces tests ne sont pas automatisés dans ce sous-projet : ils relèvent des
+tests de validation eux-mêmes (run-forest-run) ; leurs résultats sont
+consignés dans les notes de version.
+
+Pour les mener à la main, =tests/essai-cao.lsp= fournit la commande
+=TVESSAI= : chargée après =test-framework.lsp=, la sonde et
+=tests/donnees/fabriquer-dessin.lsp=, dans un dessin neuf, elle exécute
+les vérifications qui ne demandent pas de geste (état, installation,
+=vl-load-all=, commande terminée, résolution d'objets, poignées, zoom,
+=tv:ecran=, présélection, DXF, requête), écrit
+=TRAVAIL/essai-cao.txt= (=TRAVAIL= : variable d'environnement
+=TVT_TRAVAIL=, sinon =TEMPPREFIX= + =tv-essai=) et affiche les étapes
+manuelles restantes (Échap, =._NEW=, changement de document, fermeture,
+capture d'écran, erreur Lisp). Le journal et le DXF sont ensuite relus
+octet par octet hors de la CAO.
+
+Lancement par alfe (mode automation) sur le poste Windows : la CAO doit
+appartenir à la session du bureau. Lancée depuis ssh, AutoCAD démarre
+mais COM ne l'atteint pas (erreur 462) ; passer par =explorer.exe= et un
+fichier =.bat= qui appelle alfe. Pour BricsCAD hors EPURE, poser
+=AUTOLISP_BRICSCAD_PROFILE= sur un profil existant. Sous alfe, AutoCAD
+refuse =command= hors contexte de commande (« fonction d'ordre
+incorrecte », non rattrapable) : =TVESSAI= passe sa commande LINE par
+=SendCommand=. Les requêtes du pilote, elles, arrivent par la commande
+=TVSONDE=, où =command= est permis.
+
+Résultats du 2026-12-16 (alfe 2.4.52) : 0 échec sous AutoCAD 2022 et sous
+BricsCAD V25. Le journal de BricsCAD contient l'enregistrement DXF
+(=DOC-SAUVE=), le document ajouté puis fermé et la commande LINE. Celui
+d'AutoCAD contient le changement de document, la fermeture et la
+commande LINE, mais ni =DOC-CREE= pour un document ajouté par =vla-add=,
+ni =DOC-SAUVE= après =vla-saveas= : à vérifier avec =._NEW= et =QSAVE=
+tapés par le pilote. Le pilote l'a fait ensuite : =QSAVE= tapé et
+=SaveAs= par COM donnent =DOC-SAUVE= (seul =vla-saveas= appelé depuis
+Lisp ne le donne pas) ; =CLOSE= tapé donne =DOC-FERME= ; =._NEW= tapé ne
+déclenche pas non plus « document créé », d'où le repli ci-dessus.

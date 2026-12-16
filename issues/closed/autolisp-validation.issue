@@ -174,3 +174,145 @@ dans run-forest-run (=comparer-dxf.py=), hors CAO.
 - version : passage à la version mineure suivante (=VERSION=, tous les
   =.alpm=, =autolisp-test/VERSION.TXT=, =autolisp-introspection/VERSION.TXT=,
   =make check-version-coherence=) et =RELEASE_NOTES.org=.
+
+* Résolution (outils-autolisp 1.13.0)
+
+Sous-projet =autolisp-validation/= créé : sonde en un seul fichier
+=src/autolisp-validation.lsp=, manuel
+=docs/autolisp-validation--manual.org=, tests =tests/=, =Makefile=
+autonome, =autolisp-validation.alpm= (dépend d'=autolisp-test=) et
+=.ergo=. Ajouté à =LIBRARY_SYSTEMS= et =TEST_SUBPROJECTS= du =Makefile=
+racine (documentation comprise), au =README.md=, et cité dans
+l'en-tête d'=outils-autolisp.alpm=.
+
+** Écarts par rapport à cette issue et à la conception
+
+- =outils-autolisp.alpm= : la sonde n'est *pas* une dépendance du
+  système parapluie, qui entraînerait =autolisp-test= dans les images
+  applicatives ; elle se charge à la demande
+  (=(alpm-load-system "autolisp-validation" nil)= ou =-l= du fichier).
+- Le chapitre « La sonde Lisp » parle de =reponses/= et d'=ERREUR= ; le
+  contrat d'interface (« Contrats d'interface ») dit =resultats/= et
+  =ECHEC= : c'est le contrat qui est suivi.
+- La conception fait remonter =tv:verifier= par =t:junit-record= ; cette
+  issue demande de ne pas produire de JUnit : =tv:verifier= rend une
+  liste et ne produit pas de JUnit.
+- Version DXF par défaut : =2018= (AC1032), commune à AutoCAD et
+  BricsCAD récents ; paramètre =*tv:version-dxf*=.
+- =LISP-ERREUR= : le réacteur Lisp (=:vlr-lispCancelled=) ne donne pas
+  le message sans toucher à =*error*= ; la ligne porte
+  « évaluation interrompue (ERRNO=n) ».
+- Encodage : UTF-8 sans BOM sous AutoCAD avec =LISPSYS= 1 ou 2, sous
+  BricsCAD (=ccs=UTF-8=, première ligne écrite en ASCII pour éviter le
+  BOM) et sous clautolisp ; sous AutoCAD avec =LISPSYS= 0, =open= n'écrit
+  que du cp1252 (écart au contrat, documenté).
+- Fin de ligne : sous AutoCAD 2022, =write-line= écrit =CRLF=. Mesuré
+  sur les 111 lignes d'un journal, par la session qui écrit le pilote ;
+  c'est le mode texte de Windows, qu'AutoLISP ne permet pas d'éviter.
+  BricsCAD V25 écrit aussi =CRLF= (mesuré sur son journal). Le contrat d'interface de la conception a
+  été amendé en conséquence : lignes terminées par =LF=, éventuellement
+  précédé de =CR= ; le pilote retire le =CR=.
+- Horodatage : =DATE= n'a que la seconde sous AutoCAD 2022 (mesuré). La
+  sonde ajoute à une lecture unique de =DATE= l'écart de =MILLISECS= ;
+  cette base est au tableau noir, commune aux documents.
+- UUID SCHMS+ : XDATA de l'application =SCHMSPLUS=, paire
+  =(1000 . "UUID")= suivie de =(1000 . valeur)= au premier niveau ; repli
+  sur un attribut d'étiquette =UUID= (listes paramétrables
+  =*tv:applis-uuid*=, =*tv:etiquettes-uuid*=). À confirmer avec SCHMS+.
+- Document jamais enregistré : son =FullName= est =""= sous AutoCAD, son
+  seul nom (« Dessin2.dwg ») sous BricsCAD. La sonde tient un =FullName=
+  sans dossier pour « pas de chemin » : =DOC-CREE= et non =DOC-OUVERT=,
+  =chemin= vide dans =tv:etat=.
+
+** Poignées de paramètres de blocs dynamiques
+
+Calcul en AutoLISP : définition atteinte par
+=AcDbBlockRepresentation= → =AcDbRepData= ; graphe =ACAD_ENHANCEDBLOCK=
+du BLOCK_RECORD ; nœuds =BLOCK*PARAMETER= (nom en 305/300, poignées en
+91) et =BLOCK*GRIP= (position 1010, coordonnées bloc) ; paramètres
+linéaires corrigés par la valeur courante de
+=GetDynamicBlockProperties= ; les autres restent à la position de la
+définition. Les données propres à l'instance
+(=ACAD_ENHANCEDBLOCKDATA=, format non documenté) ne sont pas lues.
+Validé seulement sur =Dynblocks.dxf= de libredwg sous clautolisp avec un
+dictionnaire forcé, *pas sur une CAO* : non qualifié. Si la qualification
+sur CAO échoue, l'alternative reste une fonction .NET de test
+(=Entity.GetGripPoints=), hors de ce sous-projet.
+
+** Tests
+
+- Sans CAO (clautolisp =--dialect bricscad=, =make test-clautolisp= du
+  sous-projet) : suite principale 31/31, suite DXF 3/3 (dessin relu
+  après =tv:enregistrer-dxf=), contrôle des octets du journal et des
+  résultats par =tests/test_fichiers.py= : verts.
+- Avec CAO, AutoCAD 2022 (24.1s) sur pfenny, essai rapporté par la
+  session qui écrit le pilote =validation.ahk= (canal TVSONDE, commit
+  959a10c) :
+  - réponses correctes de =tv:installer=, =tv:charger-partout= et
+    =tv:etat= ;
+  - =tv:ecran-objet '(dernier)= a rendu =(841 334 1682 668)=, et un clic
+    à ce point a présélectionné la ligne ;
+  - =tv:preselectionner= a répondu correctement ;
+  - =tv:enregistrer-dxf nil= : deux DXF successifs identiques après
+    normalisation ;
+  - CMD-DEBUT et CMD-FIN ont suffi pour attendre le repos.
+- Avec CAO, essai =TVESSAI= (=tests/essai-cao.lsp=) lancé par alfe
+  2.4.52 en mode automation, le 2026-12-16 sur pfenny, sur AutoCAD 2022
+  (24.1s) puis BricsCAD V25 (fr_FR) : *0 échec sur les deux CAO*. Les
+  étapes couvrent =tv:installer=, =tv:charger-partout=, =tv:etat=,
+  =tv:documents=, la recherche par UUID (attribut et XDATA), par bloc et
+  par proximité, =tv:poignees=, =tv:zoomer-objet=, =tv:ecran=,
+  =tv:preselectionner=, =tv:ecran-objet=, =tv:ecran-poignee=,
+  =tv:ecran-point= (désignation =(bloc "TVB" "NOM" "A1")=),
+  =tv:enregistrer-dxf= (en-tête =AC1032=) et =tv:repondre=. Un document
+  est ensuite ajouté puis fermé par =vla-add= / =vla-close=, et une
+  commande LINE passée par =SendCommand=.
+  - Journal BricsCAD complet : =SONDE-PRETE=, =DOC-SAUVE=, document
+    ajouté, =DOC-ACTIVE=, =DOC-FERME=, =CMD-DEBUT= / =CMD-FIN LINE=.
+    Le document ajouté y était noté =DOC-OUVERT= (nom pris pour un
+    chemin) : corrigé depuis (voir les décisions).
+  - Journal AutoCAD : =DOC-ACTIVE=, =DOC-FERME=, =CMD-DEBUT= /
+    =CMD-FIN LINE= présents ; *ni =DOC-CREE= pour le document ajouté par
+    =vla-add=, ni =DOC-SAUVE= après =vla-saveas=*. Cause non établie
+    (réacteurs d'un espace de noms par document, appels venus de Lisp).
+  - Contrôle fait ensuite par le pilote sous AutoCAD 2022 (sonde
+    04b8b24) : =QSAVE= tapé (deux fois) et =SaveAs= par COM donnent
+    =DOC-SAUVE= ; seul =vla-saveas= appelé depuis Lisp ne le donne pas.
+    =CLOSE= tapé donne =DOC-FERME=. =._NEW= tapé ne donne pas
+    =DOC-CREE= : =:vlr-documentCreated= ne se déclenche pas sous
+    AutoCAD. La sonde répond dans le nouveau document.
+  - Correction : =DOC-CREE= / =DOC-OUVERT= sont écrits au premier
+    =DOC-ACTIVE= d'un document jamais vu (documents vus au tableau
+    noir : ouverts à l'installation, signalés, enregistrés ; retirés à
+    la fermeture). Sous BricsCAD, l'événement « document créé » vient
+    avant et la ligne n'est pas doublée. Rejoué sous AutoCAD 2022
+    (=TVESSAI=, 2026-12-16, 0 échec) : =DOC-CREE Dessin2.dwg= juste avant
+    son premier =DOC-ACTIVE=, et pas de =DOC-OUVERT= pour le DXF que la
+    sonde vient d'enregistrer. Rejoué sous BricsCAD V25 (0 échec) :
+    une seule ligne =DOC-CREE Dessin2.dwg=, avant son =DOC-ACTIVE=.
+  - Horodatage à la milliseconde confirmé sur les deux CAO ; =CRLF= sur
+    les deux.
+  - Conditions de lancement sur pfenny : la CAO doit appartenir à la
+    session du bureau (lancement par =explorer.exe=). Lancée depuis ssh,
+    AutoCAD démarre, mais COM ne l'atteint pas (erreur 462) et elle
+    disparaît au bout de 3 à 4 minutes. Sous alfe automation, AutoCAD
+    refuse =command= hors contexte de commande (« fonction d'ordre
+    incorrecte », non rattrapable par =vl-catch-all-apply=) : l'essai
+    passe donc LINE par =SendCommand=. Les requêtes du pilote arrivent
+    par la commande =TVSONDE=, où =command= est permis.
+- Non essayé sur CAO :
+  - =tv:verifier= ;
+  - =LISP-ERREUR= ;
+  - poignées de blocs dynamiques.
+
+** Écarts de clautolisp relevés (à reporter dans clautolisp)
+
+- tas épuisé dès qu'on touche un élément de =(vlr-reactors)= après
+  création d'un réacteur (contourné : la sonde garde ses réacteurs dans
+  =*tv--reacteurs*=) ;
+- l'écriture DXF des XDATA produit une chaîne imprimée par Lisp après
+  =-3=, relue comme =(-3 . "")= ;
+- =entget= d'un BLOCK_RECORD omet le groupe 102 ={ACAD_XDICTIONARY= ;
+- absents : =EffectiveName=, =HandleToObject=, =GetVariable=,
+  =ZoomWindow=, =IsDynamicBlock= ; =command-s= ne déclenche pas les
+  réacteurs de commande ; =VIEWSIZE= vaut 0.

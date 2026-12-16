@@ -2,7 +2,55 @@
 #+LANGUAGE: fr
 #+OPTIONS: toc:2 num:nil
 
-* 1.12.2 (en préparation)
+* 1.13.0 (en préparation)
+
+Nouveau sous-projet =autolisp-validation= : la sonde des tests de
+validation EPURE+GUI de SCHMS+ et SCHME+ (conception dans run-forest-run,
+=tests-validation-epure-gui/doc/=). Fonctions =tv:=, un seul fichier
+source (=vl-load-all=), système ALPM =autolisp-validation= (dépend
+d'=autolisp-test=, hors du système parapluie =outils-autolisp=).
+
+- Installation (=tv:installer=) : répertoire de travail du cas au tableau
+  noir, =TRAVAIL/sonde/= et =resultats/=, réacteurs dans chaque document
+  où la sonde est chargée.
+- Journal =TRAVAIL/sonde/journal.txt= par réacteurs (commandes, erreurs
+  Lisp, documents créés, ouverts, activés, fermés, enregistrés), au format
+  du chapitre « Contrats d'interface » de la conception (fins de ligne
+  =LF=, précédé de =CR= sous AutoCAD 2022 et BricsCAD V25). Horodatage à la milliseconde
+  (=DATE= + =MILLISECS=).
+- Requêtes : =tv:repondre= écrit =resultats/<n>.txt= (=OK= ou =ECHEC=,
+  écriture atomique, réels en pleine précision) ; commande de repli
+  =TVSONDE= pour les requêtes déposées dans =sonde/requetes/=.
+- État et documents (=tv:etat=, =tv:documents=), résolution d'objets (par
+  handle, UUID SCHMS+, bloc et attribut, calque et point), coordonnées
+  écran (=tv:ecran=, vue de dessus) et zoom, poignées de blocs et
+  d'attributs (=tv:poignees=, =tv:poignee=), présélection, vérifications
+  =autolisp-test= sans JUnit (=tv:verifier=), enregistrement DXF 2018
+  (=tv:enregistrer-dxf=).
+- Interface du pilote des tests (=validation.ahk=) : désignations du
+  langage de scénario acceptées partout où un objet est attendu
+  (=(handle ...)=, =(uuid ...)=, =(bloc ...)=, =(objet-proche ...)=,
+  =(dernier)=), =tv:resoudre=, et =tv:ecran-objet=, =tv:ecran-poignee=,
+  =tv:ecran-point= qui rendent =(x y largeur hauteur)= en pixels du
+  canevas ; =TVSONDE= évalue telle quelle une requête
+  =(tv:repondre n 'FORME)= déposée dans =sonde/requetes/=.
+- Poignées de paramètres de blocs dynamiques : position lue dans le graphe
+  d'évaluation de la définition, recalculée pour un paramètre linéaire ;
+  non qualifiée sur CAO.
+- Tests sans CAO sous clautolisp (=make -C autolisp-validation
+  test-clautolisp=, inclus dans =make test-clautolisp=).
+- Essai sur CAO (=TVESSAI=, alfe 2.4.52, pfenny, 2026-12-16) : 0 échec sous
+  AutoCAD 2022 et sous BricsCAD V25. Sous AutoCAD, un document ajouté par
+  =vla-add= ou par =._NEW= tapé ne déclenche pas « document créé » : la
+  sonde écrit alors =DOC-CREE= au premier =DOC-ACTIVE= du document.
+  =vla-saveas= appelé depuis Lisp ne donne pas =DOC-SAUVE= (=QSAVE= tapé
+  et =SaveAs= par COM le donnent). Un document jamais
+  enregistré n'a plus de chemin sous BricsCAD (son =FullName= y est son
+  nom).
+- =check-version-coherence= vérifie aussi la version annoncée par la sonde
+  (=*tv:version*=).
+
+Autres changements (ouverts en 1.12.2, jamais publiée) :
 
 - CI : le job =release:programs:windows:x86-64= appelle
   =scripts/ci-release-programs-windows.sh= au lieu d'enchaîner des
