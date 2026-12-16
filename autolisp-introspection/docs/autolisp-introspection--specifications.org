@@ -67,7 +67,7 @@ autolisp-test/test-framework.lsp
 
 * Conventions
 
-Conformément à =AGENTS.md= / =CLAUDE.md= du dépôt :
+Conformément à =AGENTS.md= du dépôt :
 
 - encodage *UTF-8*, fins de ligne *CRLF* pour =*.lsp= et =*.org= ;
 - commentaires et textes français *accentués* ; les identificateurs restent

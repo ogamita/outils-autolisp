@@ -3,7 +3,7 @@
 Tu travailles dans le dépôt `outils-autolisp`
 (`src/outils-autolisp`), un ensemble de sous-projets AutoLISP / Visual
 LISP indépendants partageant un même dépôt Git. Lis et respecte
-`CLAUDE.md` et `AGENTS.md` à la racine du sous-projet.
+`AGENTS.md` à la racine du sous-projet.
 
 ## Mission
 
@@ -35,7 +35,7 @@ spécification est ambiguë ou contradictoire, **ne devine pas** : signale
 le point et propose une résolution dans un fichier
 `issues/open/introspection-<slug>.issue`.
 
-## Conventions impératives (résumé — voir AGENTS.md/CLAUDE.md)
+## Conventions impératives (résumé — voir AGENTS.md)
 
 - Encodage **UTF-8** ; fins de ligne **CRLF** pour `*.lsp` et `*.org`,
   **LF** pour `Makefile`. Le `.gitattributes` du dépôt applique déjà ces
