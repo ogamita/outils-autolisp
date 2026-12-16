@@ -105,6 +105,11 @@
 ;; C:WRITE-SUMMARY) : un test qui disparaît faute d'avoir été chargé ne doit
 ;; pas passer inaperçu.
 (setq *tu:load-failures* nil)
+;; Fichiers passés par tu:load : éléments (rang chemin-absolu chargé-p), où
+;; rang est l'ordre de DÉBUT du chargement (un prélude précède les sources
+;; qu'il charge). Lu par tu:write-loaded-sources.
+(setq *tu:loaded* nil)
+(setq *tu:load-rank* 0)
 
 ;| @Global
   Mémorise un échec de chargement, compté comme erreur dans le bilan.
@@ -123,10 +128,14 @@
   @Param path string: chemin relatif à la racine du projet, ou absolu
   @Returns string: chemin fourni, même si le chargement a échoué
 |;
-(defun tu:load (path / r)
+(defun tu:load (path / r rank)
+  (setq *tu:load-rank* (1+ *tu:load-rank*))
+  (setq rank *tu:load-rank*)
   (setq r (vl-catch-all-apply 'tu:load-file (list (tu:path path))))
   (if (vl-catch-all-error-p r)
     (tu:note-load-failure path (vl-catch-all-error-message r)))
+  (setq *tu:loaded*
+         (cons (list rank (tu:path path) (not (vl-catch-all-error-p r))) *tu:loaded*))
   path)
 
 (setq *tu:test-counter* 0)
@@ -730,6 +739,47 @@
     (progn
       (setq *tu:required* (cons key *tu:required*))
       (tu:load path))))
+
+;| @Global
+  Écrit, dans l'ordre de chargement et sans doublon, les fichiers passés par
+  tu:load, donc aussi par tu:require, tu:load-all et tu:load-project ; puis
+  les échecs de chargement qui ne désignent aucun de ces fichiers (motif sans
+  fichier, projet illisible, options invalides). Une ligne par élément,
+  champs séparés par une tabulation :
+    ok<TAB>chemin                fichier chargé ;
+    failed<TAB>chemin            fichier dont le chargement a échoué ;
+    failed<TAB>origine<TAB>message  autre échec de chargement.
+  Les chemins sont absolus. Un LOAD natif ou tu:load-file n'est pas relevé.
+  Utilisé par la commande sources du pilote autolisp-test-run.sh.
+  @Param path string: fichier à écrire
+  @Returns int: nombre de lignes écrites
+|;
+(defun tu:write-loaded-sources (path / f entry failure seen key n)
+  (setq f (open path "w"))
+  (if (null f)
+    (progn
+      (prompt (strcat "\n[tu] cannot write " path))
+      (exit)))
+  (setq seen nil n 0)
+  (foreach entry (vl-sort *tu:loaded*
+                          (function (lambda (a b) (< (car a) (car b)))))
+    (setq key (strcase (vl-string-translate "\\" "/" (cadr entry))))
+    (if (not (member key seen))
+      (progn
+        (setq seen (cons key seen))
+        (write-line (strcat (if (caddr entry) "ok" "failed") "\t" (cadr entry)) f)
+        (setq n (1+ n)))))
+  (foreach failure (reverse *tu:load-failures*)
+    (setq key (strcase (vl-string-translate "\\" "/" (tu:path (car failure)))))
+    (if (not (member key seen))
+      (progn
+        (setq seen (cons key seen))
+        (write-line (strcat "failed\t" (car failure) "\t"
+                            (vl-string-translate "\t\r\n" "   " (cdr failure)))
+                    f)
+        (setq n (1+ n)))))
+  (close f)
+  n)
 
 ;| @Global
   Nombre de tests enregistrés dans *t:suites*.

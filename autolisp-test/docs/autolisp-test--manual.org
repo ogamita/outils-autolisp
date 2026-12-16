@@ -426,8 +426,8 @@ include $(AUTOLISP_TEST_DIR)/autolisp-test.mk
 
 Depuis une installation : =AUTOLISP_TEST_DIR=$PREFIX/share/autolisp/autolisp-test=.
 
-Les cibles =test=, =test-<g>=, =test-suite=, =test-list= et =test-groups=
-sont engendrées par l'inclusion : un projet qui adopte l'inclusion retire
+Les cibles =test=, =test-<g>=, =test-suite=, =test-list=, =test-groups=,
+=test-place= et =test-sources= sont engendrées par l'inclusion : un projet qui adopte l'inclusion retire
 ses propres recettes de ces noms, ou ne déclare d'abord que les groupes
 dont l'ancienne cible a été retirée. Pour essayer sans toucher au
 =Makefile=, un fichier à part suffit : =make -f essai.mk test-list=.
@@ -446,6 +446,8 @@ cible ait des règles =:= et =::=. La conversion est mécanique :
 | =make test-suite SUITE=foo/a= | une ou plusieurs suites (fichiers), séparées par des espaces |
 | =make test-list [SUITE=…]=   | affiche la sélection résolue sans rien exécuter   |
 | =make test-groups=           | moteur, mode et options de chaque groupe          |
+| =make test-place GROUP=g NEW=nom= | où écrire une nouvelle suite du groupe =g=, et quoi modifier pour qu'elle soit chargée |
+| =make test-sources [SUITE=…]= | fichiers chargés par les préludes de la sélection, sans charger de suite |
 | =make help=                  | aide ; le projet peut ajouter ses propres sections =help::= |
 
 ** Groupes et suites
@@ -529,6 +531,62 @@ Un prélude charge les sources avec =tu:load=, =tu:load-all=,
 par plusieurs préludes). Pour un groupe qui teste l'application déployée,
 le prélude charge le chargeur de l'application, et le déploiement est un
 prérequis make : =AUTOLISP_TEST_DEPS_<g> = deploy=.
+
+** Outillage : placer une suite, lister les sources chargées
+
+Deux cibles répondent, sans rien exécuter des tests, aux questions d'un
+outil qui écrit des suites (un générateur de tests, par exemple) : où
+mettre une nouvelle suite, et quelles sources elle trouvera chargées. Les
+règles restent celles du pilote, quelle que soit la disposition du projet
+(répertoires comme test-alpha, fichiers à plat comme test-beta, suites
+nommées à côté des sources comme test-gamma). Leur sortie, comme celle de
+=make test-list=, est faite de lignes « groupe<TAB>type<TAB>… ».
+
+=make test-place GROUP=g NEW=nom= :
+
+| Type       | Champs              | Sens                                                    |
+|------------+---------------------+---------------------------------------------------------|
+| =suite=    | chemin              | fichier de la nouvelle suite, relatif au dépôt          |
+| =prelude=  | chemin              | préludes chargés avant elle, dans l'ordre               |
+| =declare=  | variable, sélecteur | sélecteur à ajouter à =AUTOLISP_TEST_SUITES_<g>= du Makefile |
+| =register= | fichier, forme      | forme à ajouter à un manifeste                          |
+
+- Groupe à suites nommées (=AUTOLISP_TEST_SUITES_<g>=) : si un sélecteur
+  est un motif, la suite prend le nom qu'il désigne (=src/test-*.lsp= →
+  =src/test-nom.lsp=) et rien n'est à déclarer ; sinon elle va dans le
+  répertoire du premier sélecteur, avec le préfixe commun des noms coupé
+  au dernier =-= (=src/test-objet=, =src/test-pilote= → =src/test-nom.lsp=),
+  et une ligne =declare= est émise.
+- Groupe en répertoire : =tests/<g>/nom.lsp= ; =nom= peut désigner un
+  sous-répertoire (=lent/gros=).
+- Groupe à plat : =tests/test-<g>-nom.lsp=, refusé s'il appartenait à un
+  autre groupe par la règle du plus long préfixe ; si le manifeste
+  =tests/test-<g>.lsp= existe, une ligne =register= l'y inscrit.
+- Tout manifeste d'un autre groupe qui charge nommément une suite de =<g>=
+  (le groupe =tous= de test-gamma) reçoit aussi une ligne =register= ; un
+  manifeste dont un motif =tu:load-all= couvre déjà la suite n'en reçoit
+  pas. Les manifestes sont lus comme du texte : seules les formes
+  =(tu:load-test "…")= et =(tu:load-all "…" …)= écrites telles quelles
+  sont reconnues.
+- Le nom ne commence ni par =_= ni par =.=, sans joker ni =..= ; un fichier
+  déjà présent est signalé (compléter la suite plutôt qu'en créer une).
+
+=make test-sources [SUITE=…]= charge seulement les préludes de la
+sélection (les crochets =prepare= s'appliquent ; aucune suite n'est chargée,
+aucun test n'est lancé), sous clautolisp en direct, et affiche les fichiers
+chargés par =tu:load=, =tu:require=, =tu:load-all= et =tu:load-project=,
+dans l'ordre où leur chargement a commencé, sans doublon :
+
+| Type     | Champs              | Sens                                              |
+|----------+---------------------+---------------------------------------------------|
+| =source= | chemin              | fichier chargé (relatif au dépôt s'il s'y trouve) |
+| =failed= | chemin [, message]  | chargement en échec, motif sans fichier, etc.     |
+
+Un =load= natif écrit dans un prélude n'est pas relevé. Un groupe dont le
+moteur n'est pas clautolisp voit ses préludes lus sous clautolisp avec
+=AUTOLISP_TEST_SOURCES_OPTIONS= (par défaut =AUTOLISP_TEST_OPTIONS_clautolisp=).
+Les fichiers relevés viennent de la variable =*tu:loaded*= ; la liste est
+écrite par =(tu:write-loaded-sources fichier)=.
 
 ** Moteur, mode et options
 
