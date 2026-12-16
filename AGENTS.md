@@ -29,3 +29,11 @@ Organisation du dépôt:
 - Chaque sous-projet doit conserver sa propre structure `src/`, `docs/`, `tests/`, etc., et ses propres règles de fonctionnement.
 - On peut garder un `Makefile` à la racine de `outils-autolisp` pour quelques cibles générales communes, comme la documentation ou des tests de haut niveau.
 - Chaque sous-répertoire de sous-projet doit aussi avoir son propre `Makefile` et ses propres tests indépendants.
+
+Branches et dépôts distants:
+
+- Le dépôt a deux dépôts distants : `origin` (gitlab.com, `ogamita/outils-autolisp`) et `fabrik` (fabrik.sncf.fr, `dmoe-pop/epure/es/outils-autolisp`).
+- Chacun des deux porte une branche `master` et une branche `develop`.
+- Les branches principales sont `master` sur `origin` et `develop` sur `fabrik`.
+- La branche `develop` d'`origin` et la branche `master` de `fabrik` sont conservées comme sauvegardes.
+- Garder `master` et `develop` synchronisées sur les deux dépôts distants : après toute intégration sur une branche principale, amener les trois autres branches à la même révision.
