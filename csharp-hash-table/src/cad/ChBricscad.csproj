@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DLL pour BricsCAD (.NET Framework 4.8) : csharp-hash-table-bricscad.dll
+       BRICSCAD_DIR : répertoire d'installation de BricsCAD (TD_Mgd.dll, BrxMgd.dll). -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>csharp-hash-table-bricscad</AssemblyName>
+    <RootNamespace>CsHashTable</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);BRICSCAD</DefineConstants>
+    <Version>$(ChVersion)</Version>
+    <PlatformTarget>x64</PlatformTarget>
+    <BRICSCAD_DIR Condition="'$(BRICSCAD_DIR)'==''">C:\Program Files\Bricsys\BricsCAD V25 fr_FR</BRICSCAD_DIR>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../core/*.cs" />
+    <Compile Include="Bridge.cs" />
+    <Reference Include="TD_Mgd"><HintPath>$(BRICSCAD_DIR)\TD_Mgd.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BrxMgd"><HintPath>$(BRICSCAD_DIR)\BrxMgd.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

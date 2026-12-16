@@ -1,0 +1,7 @@
+build/
+obj/
+bin/
+*.out
+probe*.lsp
+cad.log
+empty_*.log
