@@ -101,3 +101,44 @@ test-load-bricscad: build-bricscad
 
 clean:
 	rm -rf build tests/core/bin tests/core/obj src/cad/bin src/cad/obj
+
+# ---------------------------------------------------------------------
+# Benchmark : a-list / ch-hash-table / ah-hash-table (tests/lisp/ch-benchmark.lsp)
+#   make benchmark                 les trois moteurs -> build/bench-<moteur>.txt
+#   make benchmark-clautolisp | benchmark-autocad | benchmark-bricscad
+#   make benchmark-report          tables org (stdout) depuis build/bench-*.txt
+# Sous clautolisp, ch- tourne sur le backend de référence (pur Lisp) : ses
+# chiffres ne mesurent PAS la DLL.
+# ---------------------------------------------------------------------
+BENCH_ALFE_TIMEOUT ?= 900
+BENCH_COMMON = -l ../autolisp-vector/src/autolisp-vector.lsp \
+	-l ../autolisp-hash-table/src/autolisp-hash-table.lsp \
+	-l src/lisp/csharp-hash-table.lsp
+CAD_BENCH_COMMON = $(subst -l ,-l $(CURDIR)/,$(BENCH_COMMON)) \
+	-l $(CURDIR)/tests/lisp/ch-benchmark.lsp
+
+.PHONY: benchmark benchmark-clautolisp benchmark-autocad benchmark-bricscad benchmark-report
+
+benchmark: benchmark-clautolisp benchmark-autocad benchmark-bricscad
+
+benchmark-clautolisp:
+	@mkdir -p build
+	BENCH_ENGINE=clautolisp BENCH_OUTFILE="$(WINDIR)/build/bench-clautolisp.txt" \
+	  $(CLAUTOLISP) -norc --dialect lax -q $(BENCH_COMMON) \
+	  -l src/lisp/ch-reference-backend.lsp -l tests/lisp/ch-benchmark.lsp \
+	  -x '(C:BENCH)' -x '(quit)'
+
+benchmark-autocad: build-acad
+	@mkdir -p build
+	CH_DLL="$(DLL_ACAD)" BENCH_ENGINE=autocad BENCH_OUTFILE="$(WINDIR)/build/bench-autocad.txt" \
+	  $(ALFE) --timeout $(BENCH_ALFE_TIMEOUT) -norc --autocad --mode batch -Esource UTF-8 \
+	  -l $(CURDIR)/tests/lisp/load-dll.lsp $(CAD_BENCH_COMMON) -x '(C:BENCH)' -q
+
+benchmark-bricscad: build-bricscad
+	@mkdir -p build
+	CH_DLL="$(DLL_BRICSCAD)" BENCH_ENGINE=bricscad BENCH_OUTFILE="$(WINDIR)/build/bench-bricscad.txt" \
+	  $(ALFE) --timeout $(BENCH_ALFE_TIMEOUT) -norc --bricscad --mode batch -Esource UTF-8 \
+	  -l $(CURDIR)/tests/lisp/load-dll.lsp $(CAD_BENCH_COMMON) -x '(C:BENCH)' -q
+
+benchmark-report:
+	@sh scripts/benchmark-report.sh build/bench-*.txt

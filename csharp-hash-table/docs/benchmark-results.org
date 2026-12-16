@@ -1,0 +1,177 @@
+#+TITLE: Résultats du benchmark csharp-hash-table
+#+AUTHOR: Pascal J. Bourguignon
+#+LANGUAGE: fr
+#+OPTIONS: toc:2 num:t
+
+* Objet
+
+Comparaison, pour des tables de 5, 50, 500 et 5000 entrées, de trois
+structures :
+
+- =alist= : une a-list AutoLISP (=assoc=, =subst=, =cons=) ;
+- =ah= : =ah-hash-table= (=autolisp-hash-table=, table écrite en AutoLISP) ;
+- =ch= : =ch-hash-table= (=csharp-hash-table=, table .NET dans une DLL).
+
+Clés : chaînes ="key-N"=. Valeurs : listes de 6 éléments. Les valeurs
+listes de =ch= passent donc par les boîtes cachées (voir le manuel), ce
+qui est le cas le plus coûteux pour cette bibliothèque.
+
+* Méthode
+
+Source : =tests/lisp/ch-benchmark.lsp=, lancé par =make benchmark=
+(=benchmark-clautolisp=, =benchmark-autocad=, =benchmark-bricscad=) ;
+tables org produites par =scripts/benchmark-report.sh=.
+
+Opérations, en microsecondes par opération (plus petit = plus rapide) :
+
+| Opération | Contenu                                                          |
+|-----------+------------------------------------------------------------------|
+| =build=   | insertion de n clés distinctes dans une table vide               |
+| =get=     | lecture d'une clé présente (échantillon de 500 clés au plus)     |
+| =update=  | remplacement de la valeur d'une clé présente (idem)              |
+| =map=     | parcours complet, par entrée                                     |
+
+Pour l'a-list, =build= et =update= utilisent la sémantique de =puthash=
+(recherche de la clé par =assoc=, puis =subst= ou =cons=), sinon la
+comparaison serait faussée en sa faveur. Chaque mesure répète l'opération
+jusqu'à 100 ms écoulées (timer =MILLISECS=, de résolution ≈ 15 ms sous
+AutoCAD : les valeurs sont quantifiées, d'où les 24.414 récurrents).
+Une seule exécution par moteur, sur un poste de travail non dédié : à lire
+comme des ordres de grandeur, pas comme des mesures à 5 %.
+
+Les colonnes =ah/ch= et =a-list/ch= sont des rapports de temps : un
+rapport > 1 signifie que =ch= est plus rapide.
+
+* Moteurs
+
+| Moteur     | Statut                                                                 |
+|------------+------------------------------------------------------------------------|
+| AutoCAD 2022 (accoreconsole, via alfe) | mesuré, avec la vraie DLL .NET.              |
+| clautolisp | mesuré, mais =ch= y tourne sur le /backend de référence/ en pur Lisp (il est lui-même construit sur =ah=). Les chiffres =ch= de clautolisp mesurent la couche Lisp, *pas* la DLL. |
+| BricsCAD V25 | *non mesuré* : BricsCAD ne démarre pas en mode batch ni en mode automation sur ce poste (reste en =BOOTING=, puis « Bitmap lookup size: no bitmap has been found » ; accès au serveur de licence interrompu). À relancer par =make benchmark-bricscad= une fois BricsCAD opérationnel. |
+
+* Résultats
+
+** Opération =build=
+
+*** autocad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 1.721 | 537.5 | 24.414 | 22.02 | 0.07 |
+| 50 | 2.129 | 1100 | 22.031 | 49.93 | 0.10 |
+| 500 | 7.813 | 2062 | 21.5 | 95.91 | 0.36 |
+| 5000 | 65.6 | 7631.2 | 23.5 | 324.73 | 2.79 |
+
+*** clautolisp
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 1.416 | 546.875 | 825 | 0.66 | 0.00 |
+| 50 | 1.865 | 1085 | 1550 | 0.70 | 0.00 |
+| 500 | 7.188 | 2268 | 2040 | 1.11 | 0.00 |
+| 5000 | 66.4 | 9764.8 | 6022.2 | 1.62 | 0.01 |
+
+
+** Opération =get=
+
+*** autocad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 0.665 | 220.313 | 24.414 | 9.02 | 0.03 |
+| 50 | 1.064 | 215 | 24.375 | 8.82 | 0.04 |
+| 500 | 5.844 | 250 | 23.5 | 10.64 | 0.25 |
+| 5000 | 54.5 | 250 | 17.5 | 14.29 | 3.11 |
+
+*** clautolisp
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 0.497 | 220.313 | 242.188 | 0.91 | 0.00 |
+| 50 | 0.884 | 205 | 258.75 | 0.79 | 0.00 |
+| 500 | 6.844 | 260 | 260 | 1.00 | 0.03 |
+| 5000 | 69 | 308 | 288 | 1.07 | 0.24 |
+
+
+** Opération =update=
+
+*** autocad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 2.478 | 340.625 | 24.414 | 13.95 | 0.10 |
+| 50 | 8.516 | 350 | 21.875 | 16.00 | 0.39 |
+| 500 | 86 | 406 | 27.25 | 14.90 | 3.16 |
+| 5000 | 656 | 938 | 25.375 | 36.97 | 25.85 |
+
+*** clautolisp
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 2.637 | 328.125 | 559.375 | 0.59 | 0.00 |
+| 50 | 13.281 | 395 | 620 | 0.64 | 0.02 |
+| 500 | 119 | 520 | 776 | 0.67 | 0.15 |
+| 5000 | 1234 | 1606 | 1758 | 0.91 | 0.70 |
+
+
+** Opération =map=
+
+*** autocad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 0.43 | 195.313 | 13.77 | 14.18 | 0.03 |
+| 50 | 0.269 | 176.25 | 8.516 | 20.70 | 0.03 |
+| 500 | 0.244 | 172 | 8.813 | 19.52 | 0.03 |
+| 5000 | 0.22 | 128.2 | 9.35 | 13.71 | 0.02 |
+
+*** clautolisp
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | 0.237 | 200 | 218.75 | 0.91 | 0.00 |
+| 50 | 0.087 | 152.5 | 162.5 | 0.94 | 0.00 |
+| 500 | 0.07 | 212 | 154 | 1.38 | 0.00 |
+| 5000 | 0.07 | 121.8 | 120.2 | 1.01 | 0.00 |
+
+
+* Analyse (AutoCAD, DLL réelle)
+
+- *=ch= contre =ah=* : =ch= est 9 à 15 fois plus rapide en lecture, 14 à
+  37 fois en mise à jour, 22 à 325 fois en construction, et 14 à 20 fois
+  en parcours. =ah= est une table en AutoLISP interprété : même en O(1)
+  moyen, sa constante est de l'ordre de 200 µs par accès.
+- *Complexité* : le coût de =ch= par opération reste plat quand n est
+  multiplié par 1000 (=get= ≈ 17-24 µs, =update= ≈ 22-27 µs, =build=
+  ≈ 22-24 µs par entrée, =map= ≈ 9 µs par entrée) : O(1) et O(n)
+  confirmés de bout en bout, frontière Lisp/.NET comprise. =ah= est
+  plat sur la lecture mais se dégrade en construction (537 → 7631 µs par
+  entrée) à cause de ses reconstructions successives lors de la croissance.
+- *=ch= contre a-list* : le coût d'un appel à la DLL (≈ 20 µs, conversion
+  des arguments comprise) est supérieur à celui d'un =assoc= sur une petite
+  liste. L'a-list gagne aux petites tailles ; les courbes se croisent :
+
+  | Opération | Seuil approximatif (n) à partir duquel =ch= gagne |
+  |-----------+---------------------------------------------------|
+  | =get=     | ≈ 2000 entrées                                    |
+  | =update=  | ≈ 150 entrées                                     |
+  | =build=   | ≈ 1500 entrées                                    |
+
+  À 5000 entrées, =ch= est 3 fois plus rapide en lecture et construction,
+  et 26 fois en mise à jour (qui reconstruit l'a-list par =subst=).
+  Le parcours complet d'une a-list (=foreach=, 0.2 µs par entrée) est sans
+  rival ; il ne reste intéressant que pour des tables plus petites que la
+  DLL ne le justifie.
+- *Recommandation* : sous AutoCAD, utiliser =ch= dès que la table dépasse
+  quelques centaines d'entrées ou que les mises à jour sont fréquentes ;
+  garder l'a-list pour quelques dizaines d'entrées en lecture seule ;
+  =ah= n'a d'intérêt que sans DLL (clautolisp, ou CAO sans .NET).
+
+* Analyse (clautolisp)
+
+Sous clautolisp, =ch= et =ah= sont du même ordre (rapport ≈ 0.6 à 1.6) :
+=ch= y est =ah= plus la couche de conversion, puisque le backend de
+référence est écrit au-dessus de =ah=. L'a-list gagne jusqu'à 5000 entrées
+en lecture. Ces chiffres ne disent rien de la DLL ; ils montrent seulement
+que la couche Lisp ajoute peu de surcoût (≈ 10 à 100 %) à =ah=.

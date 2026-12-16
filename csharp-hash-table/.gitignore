@@ -5,3 +5,5 @@ bin/
 probe*.lsp
 cad.log
 empty_*.log
+*.dmp
+crash_report.txt
