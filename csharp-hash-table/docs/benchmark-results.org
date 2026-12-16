@@ -39,8 +39,9 @@ AutoCAD : les valeurs sont quantifiées, d'où les 24.414 récurrents).
 Une seule exécution par moteur, sur un poste de travail non dédié : à lire
 comme des ordres de grandeur, pas comme des mesures à 5 %.
 
-Les colonnes =ah/ch= et =a-list/ch= sont des rapports de temps : un
-rapport > 1 signifie que =ch= est plus rapide.
+Dans chaque rangée, le meilleur temps (le plus petit) est en *gras*. Les
+colonnes =ah/ch= et =a-list/ch= sont des rapports de temps : un rapport > 1
+signifie que =ch= est plus rapide.
 
 * Moteurs
 
@@ -48,93 +49,128 @@ rapport > 1 signifie que =ch= est plus rapide.
 |------------+------------------------------------------------------------------------|
 | AutoCAD 2022 (accoreconsole, via alfe) | mesuré, avec la vraie DLL .NET.              |
 | clautolisp | mesuré, mais =ch= y tourne sur le /backend de référence/ en pur Lisp (il est lui-même construit sur =ah=). Les chiffres =ch= de clautolisp mesurent la couche Lisp, *pas* la DLL. |
-| BricsCAD V25 | *non mesuré* : BricsCAD ne démarre pas en mode batch ni en mode automation sur ce poste (reste en =BOOTING=, puis « Bitmap lookup size: no bitmap has been found » ; accès au serveur de licence interrompu). À relancer par =make benchmark-bricscad= une fois BricsCAD opérationnel. |
+| BricsCAD V25 fr_FR | mesuré, avec la vraie DLL .NET, lancé *sans EPURE* : profil BricsCAD =Default= (=BRICSCAD_PROFILE=, lanceur =build/bricscad-launcher.cmd=) ; le profil courant =Epure= fait échouer le démarrage sous alfe. |
 
 * Résultats
 
 ** Opération =build=
 
+*** bricscad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | *0.665* | 110.156 | 24.414 | 4.51 | 0.03 |
+| 50 | *0.61* | 215 | 17.188 | 12.51 | 0.04 |
+| 500 | *1.586* | 720 | 15.625 | 46.08 | 0.10 |
+| 5000 | *11* | 3228.2 | 18.8 | 171.71 | 0.59 |
+
 *** autocad
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 1.721 | 537.5 | 24.414 | 22.02 | 0.07 |
-| 50 | 2.129 | 1100 | 22.031 | 49.93 | 0.10 |
-| 500 | 7.813 | 2062 | 21.5 | 95.91 | 0.36 |
-| 5000 | 65.6 | 7631.2 | 23.5 | 324.73 | 2.79 |
+| 5 | *1.721* | 537.5 | 24.414 | 22.02 | 0.07 |
+| 50 | *2.129* | 1100 | 22.031 | 49.93 | 0.10 |
+| 500 | *7.813* | 2062 | 21.5 | 95.91 | 0.36 |
+| 5000 | 65.6 | 7631.2 | *23.5* | 324.73 | 2.79 |
 
 *** clautolisp
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 1.416 | 546.875 | 825 | 0.66 | 0.00 |
-| 50 | 1.865 | 1085 | 1550 | 0.70 | 0.00 |
-| 500 | 7.188 | 2268 | 2040 | 1.11 | 0.00 |
-| 5000 | 66.4 | 9764.8 | 6022.2 | 1.62 | 0.01 |
+| 5 | *1.416* | 546.875 | 825 | 0.66 | 0.00 |
+| 50 | *1.865* | 1085 | 1550 | 0.70 | 0.00 |
+| 500 | *7.188* | 2268 | 2040 | 1.11 | 0.00 |
+| 5000 | *66.4* | 9764.8 | 6022.2 | 1.62 | 0.01 |
 
 
 ** Opération =get=
 
+*** bricscad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | *0.071* | 42.969 | 15.234 | 2.82 | 0.00 |
+| 50 | *0.134* | 43.75 | 14.609 | 2.99 | 0.01 |
+| 500 | *1.102* | 46.75 | 15.625 | 2.99 | 0.07 |
+| 5000 | *10.688* | 54.5 | 15.625 | 3.49 | 0.68 |
+
 *** autocad
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 0.665 | 220.313 | 24.414 | 9.02 | 0.03 |
-| 50 | 1.064 | 215 | 24.375 | 8.82 | 0.04 |
-| 500 | 5.844 | 250 | 23.5 | 10.64 | 0.25 |
-| 5000 | 54.5 | 250 | 17.5 | 14.29 | 3.11 |
+| 5 | *0.665* | 220.313 | 24.414 | 9.02 | 0.03 |
+| 50 | *1.064* | 215 | 24.375 | 8.82 | 0.04 |
+| 500 | *5.844* | 250 | 23.5 | 10.64 | 0.25 |
+| 5000 | 54.5 | 250 | *17.5* | 14.29 | 3.11 |
 
 *** clautolisp
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 0.497 | 220.313 | 242.188 | 0.91 | 0.00 |
-| 50 | 0.884 | 205 | 258.75 | 0.79 | 0.00 |
-| 500 | 6.844 | 260 | 260 | 1.00 | 0.03 |
-| 5000 | 69 | 308 | 288 | 1.07 | 0.24 |
+| 5 | *0.497* | 220.313 | 242.188 | 0.91 | 0.00 |
+| 50 | *0.884* | 205 | 258.75 | 0.79 | 0.00 |
+| 500 | *6.844* | 260 | 260 | 1.00 | 0.03 |
+| 5000 | *69* | 308 | 288 | 1.07 | 0.24 |
 
 
 ** Opération =update=
 
+*** bricscad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | *0.668* | 67.188 | 19.824 | 3.39 | 0.03 |
+| 50 | *1.221* | 68.125 | 19.531 | 3.49 | 0.06 |
+| 500 | *7.813* | 78 | 19.5 | 4.00 | 0.40 |
+| 5000 | 86 | 86 | *19.5* | 4.41 | 4.41 |
+
 *** autocad
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 2.478 | 340.625 | 24.414 | 13.95 | 0.10 |
-| 50 | 8.516 | 350 | 21.875 | 16.00 | 0.39 |
-| 500 | 86 | 406 | 27.25 | 14.90 | 3.16 |
-| 5000 | 656 | 938 | 25.375 | 36.97 | 25.85 |
+| 5 | *2.478* | 340.625 | 24.414 | 13.95 | 0.10 |
+| 50 | *8.516* | 350 | 21.875 | 16.00 | 0.39 |
+| 500 | 86 | 406 | *27.25* | 14.90 | 3.16 |
+| 5000 | 656 | 938 | *25.375* | 36.97 | 25.85 |
 
 *** clautolisp
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 2.637 | 328.125 | 559.375 | 0.59 | 0.00 |
-| 50 | 13.281 | 395 | 620 | 0.64 | 0.02 |
-| 500 | 119 | 520 | 776 | 0.67 | 0.15 |
-| 5000 | 1234 | 1606 | 1758 | 0.91 | 0.70 |
+| 5 | *2.637* | 328.125 | 559.375 | 0.59 | 0.00 |
+| 50 | *13.281* | 395 | 620 | 0.64 | 0.02 |
+| 500 | *119* | 520 | 776 | 0.67 | 0.15 |
+| 5000 | *1234* | 1606 | 1758 | 0.91 | 0.70 |
 
 
 ** Opération =map=
 
+*** bricscad
+
+| n | a-list | ah | ch | ah/ch | a-list/ch |
+|---+---+---+---+---+---|
+| 5 | *0.06* | 48.828 | 6.836 | 7.14 | 0.01 |
+| 50 | *0.038* | 39.063 | 4.258 | 9.17 | 0.01 |
+| 500 | *0.034* | 35 | 3.906 | 8.96 | 0.01 |
+| 5000 | *0.037* | 28 | 4.3 | 6.51 | 0.01 |
+
 *** autocad
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 0.43 | 195.313 | 13.77 | 14.18 | 0.03 |
-| 50 | 0.269 | 176.25 | 8.516 | 20.70 | 0.03 |
-| 500 | 0.244 | 172 | 8.813 | 19.52 | 0.03 |
-| 5000 | 0.22 | 128.2 | 9.35 | 13.71 | 0.02 |
+| 5 | *0.43* | 195.313 | 13.77 | 14.18 | 0.03 |
+| 50 | *0.269* | 176.25 | 8.516 | 20.70 | 0.03 |
+| 500 | *0.244* | 172 | 8.813 | 19.52 | 0.03 |
+| 5000 | *0.22* | 128.2 | 9.35 | 13.71 | 0.02 |
 
 *** clautolisp
 
 | n | a-list | ah | ch | ah/ch | a-list/ch |
 |---+---+---+---+---+---|
-| 5 | 0.237 | 200 | 218.75 | 0.91 | 0.00 |
-| 50 | 0.087 | 152.5 | 162.5 | 0.94 | 0.00 |
-| 500 | 0.07 | 212 | 154 | 1.38 | 0.00 |
-| 5000 | 0.07 | 121.8 | 120.2 | 1.01 | 0.00 |
-
+| 5 | *0.237* | 200 | 218.75 | 0.91 | 0.00 |
+| 50 | *0.087* | 152.5 | 162.5 | 0.94 | 0.00 |
+| 500 | *0.07* | 212 | 154 | 1.38 | 0.00 |
+| 5000 | *0.07* | 121.8 | 120.2 | 1.01 | 0.00 |
 
 * Analyse (AutoCAD, DLL réelle)
 
@@ -167,6 +203,27 @@ rapport > 1 signifie que =ch= est plus rapide.
   quelques centaines d'entrées ou que les mises à jour sont fréquentes ;
   garder l'a-list pour quelques dizaines d'entrées en lecture seule ;
   =ah= n'a d'intérêt que sans DLL (clautolisp, ou CAO sans .NET).
+
+* Analyse (BricsCAD V25 fr_FR, DLL réelle)
+
+Même constat qu'avec AutoCAD, avec un moteur Lisp nettement plus rapide :
+
+- =ch= reste plat (get ≈ 15 µs, update ≈ 20 µs, build ≈ 16-24 µs par
+  entrée, map ≈ 4 µs par entrée) et bat =ah= de 3 à 4,5 fois en lecture et
+  mise à jour, de 4,5 à 170 fois en construction, de 6 à 9 fois en parcours.
+- L'a-list d'BricsCAD est 5 à 10 fois plus rapide que celle d'AutoCAD : le
+  seuil de rentabilité de =ch= est donc plus haut :
+
+  | Opération | Seuil approximatif (n) à partir duquel =ch= gagne |
+  |-----------+---------------------------------------------------|
+  | =update=  | ≈ 1100 entrées (à 5000 : ch 4,4 fois plus rapide)  |
+  | =get=     | ≈ 7000 entrées (à 5000, l'a-list gagne encore)     |
+  | =build=   | ≈ 8500 entrées (à 5000, l'a-list gagne encore)     |
+
+- Recommandation : sous BricsCAD, l'a-list reste le meilleur choix pour des
+  tables de lecture jusqu'à plusieurs milliers d'entrées ; =ch= ne s'impose
+  que si les mises à jour sont fréquentes ou la table très grande. =ah= est
+  dominé dans tous les cas.
 
 * Analyse (clautolisp)
 

@@ -142,3 +142,19 @@ benchmark-bricscad: build-bricscad
 
 benchmark-report:
 	@sh scripts/benchmark-report.sh build/bench-*.txt
+
+# ---------------------------------------------------------------------
+# BricsCAD sans EPURE : le profil courant de BricsCAD est « Epure » (il fait
+# échouer le démarrage sous alfe : « Bitmap lookup size ») ; on lance donc
+# bricscad.exe V25 fr_FR avec un autre profil, sans toucher au registre.
+#   BRICSCAD_PROFILE=Default (défaut) ; vide : profil courant de l'utilisateur.
+# ---------------------------------------------------------------------
+BRICSCAD_PROFILE ?= Default
+ifneq ($(BRICSCAD_PROFILE),)
+BRICSCAD_LAUNCHER = $(WINDIR)/build/bricscad-launcher.cmd
+build/bricscad-launcher.cmd: Makefile
+	@mkdir -p build
+	@printf '@"%s\\bricscad.exe" /p %s %%*\r\n' "$(BRICSCAD_DIR)" "$(BRICSCAD_PROFILE)" > $@
+test-bricscad test-load-bricscad benchmark-bricscad: build/bricscad-launcher.cmd
+test-bricscad test-load-bricscad benchmark-bricscad: export BRICSCAD_EXE = $(BRICSCAD_LAUNCHER)
+endif
