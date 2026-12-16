@@ -14,7 +14,9 @@ tests change :
   - test-gamma : src/test-<module>.lsp à côté des sources, fichier de
                  chargement tests/test-tous.lsp explicite.
 
-Pour chaque projet : make test, make test-unitaire, make test-integration,
+Pour chaque projet : make test-place et make test-sources (emplacement d'une
+nouvelle suite et sources chargées par les préludes), make test,
+make test-unitaire, make test-integration,
 make test-suite pour chaque suite, un cas seul (SUITE + ONLY), une suite par
 ONLY, ONLY sans correspondance (échec attendu), rapport JUnit, et une copie
 du projet dont une source est cassée (échec attendu, avec les cas en échec).
@@ -53,19 +55,31 @@ PROJETS = {
         "suite": {**{m: f"unitaire/{m}" for m in UNITAIRES}, "integration": "integration/flux"},
         "groupes_defaut": 2,
         "source_cassee": "src/objet.lsp",
+        "place": [("suite", "tests/unitaire/nouveau.lsp"),
+                  ("prelude", "tests/_prelude.lsp")],
     },
     "test-beta": {
         "suite": {**{m: f"test-unitaire-{m}" for m in UNITAIRES},
                   "integration": "test-integration-flux"},
         "groupes_defaut": 1,
         "source_cassee": "src/objet.lsp",
+        # Le manifeste tests/test-tous.lsp charge test-unitaire-* par motif.
+        "place": [("suite", "tests/test-unitaire-nouveau.lsp"),
+                  ("prelude", "tests/_prelude.lsp")],
     },
     "test-gamma": {
         "suite": {**{m: f"src/test-{m}" for m in UNITAIRES}, "integration": "src/test-integration"},
         "groupes_defaut": 1,
         "source_cassee": "src/objet.lsp",
+        # Suites nommées dans le Makefile, et chargées nommément par le
+        # manifeste tests/test-tous.lsp.
+        "place": [("suite", "src/test-nouveau.lsp"),
+                  ("prelude", "tests/_prelude.lsp"),
+                  ("declare", "AUTOLISP_TEST_SUITES_unitaire", "src/test-nouveau"),
+                  ("register", "tests/test-tous.lsp", '(tu:load-test "src/test-nouveau.lsp")')],
     },
 }
+SOURCES = {"src/objet.lsp", "src/producteur.lsp", "src/consommateur.lsp", "src/pilote.lsp"}
 
 LIGNE_CAS = re.compile(r"^(OK|FAIL|ERROR|ABORT|SKIP)\s+\[([^\]]+)\]\s+(.+?)(?: -- .*)?\s*$")
 LIGNE_BILAN = re.compile(r"^==== .+ ==== Total: (\d+)\s+OK: (\d+)\s+FAIL: (\d+)\s+ERROR: (\d+)")
@@ -194,6 +208,22 @@ class ProjetExemple(unittest.TestCase):
         for suite, selecteur in self.config["suite"].items():
             self.assertTrue(any(f.endswith(selecteur.split("/")[-1] + ".lsp") for f in fichiers),
                             (suite, fichiers))
+
+    def test_place(self):
+        """make test-place indique où écrire une suite selon la disposition."""
+        r = self.make("test-place", "GROUP=unitaire", "NEW=nouveau")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lignes = [tuple(l.split("\t")[1:]) for l in r.stdout.splitlines() if l.strip()]
+        self.assertEqual(lignes, self.config["place"])
+
+    def test_sources(self):
+        """make test-sources liste le prélude et les quatre sources, sans échec."""
+        r = self.make("test-sources", "SUITE=unitaire")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lignes = [tuple(l.split("\t")[1:]) for l in r.stdout.splitlines() if l.strip()]
+        self.assertEqual(lignes[0], ("source", "tests/_prelude.lsp"))
+        self.assertEqual({p for k, p in lignes[1:]}, SOURCES)
+        self.assertEqual({k for k, _ in lignes}, {"source"})
 
     def test_source_cassee(self):
         """Une régression dans O fait échouer make et nomme les cas touchés."""

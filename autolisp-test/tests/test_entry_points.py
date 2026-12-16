@@ -10,7 +10,8 @@ utilisé comme manifeste, groupe en échec, crochets et lanceur factice du
 mode scr.
 
 Couvre : la résolution (make test-list, sous GNU Make 3.81 et 4.x si
-présents), l'exécution sous clautolisp en modes alfe et direct avec les
+présents), l'emplacement d'une nouvelle suite (make test-place) dans chaque
+disposition, les sources chargées par les préludes (make test-sources), l'exécution sous clautolisp en modes alfe et direct avec les
 options par défaut de l'inclusion, le chargement unique des préludes, ONLY,
 la propagation des échecs, JUnit, les crochets et le mode scr. Ce qui
 manque sur la machine (clautolisp, alfe, gmake) est sauté, pas échoué.
@@ -80,6 +81,34 @@ FICHIERS = {
         (tu:load-test "legacy-suites/s.lsp")
         (princ)
         """),
+    # Groupe à suites nommées (à côté des sources), groupe à motif, et
+    # manifeste « tout » : motif pour unitaire, liste nommée pour cote.
+    "src/test-cote-a.lsp": suite("cote-a", ("ok", "(is t)")),
+    "src/test-cote-b.lsp": suite("cote-b", ("ok", "(is t)")),
+    "src/glob-un.lsp": suite("glob-un", ("ok", "(is t)")),
+    "tests/test-tout.lsp": textwrap.dedent("""\
+        ; (tu:load-test "src/commentaire.lsp") n'est pas lu.
+        (tu:load-all "tests/test-unitaire-*.lsp" '(loader tu:load-test))
+        (tu:load-test "src/test-cote-a.lsp")
+        (tu:load-test "src/test-cote-b.lsp")
+        (princ)
+        """),
+    # Préludes qui chargent des sources par tu:require, tu:load-all (avec
+    # exclusion et motif vide) et tu:load imbriqué.
+    "tests/sources/_prelude.lsp": textwrap.dedent("""\
+        (tu:require "lib/a.lsp")
+        (tu:load-all "lib/m-*.lsp" '(exclude "lib/m-exclu.lsp"))
+        (tu:require "lib/a.lsp")
+        (tu:load-all "lib/aucun-*.lsp" nil)
+        (tu:load "lib/absent.lsp")
+        (princ)
+        """),
+    "tests/sources/s.lsp": suite("sources", ("ok", "(is (sources-b))")),
+    "lib/a.lsp": '(tu:load "lib/b.lsp")\n(defun sources-a () t)\n',
+    "lib/b.lsp": "(defun sources-b () t)\n",
+    "lib/m-1.lsp": "(defun sources-m1 () t)\n",
+    "lib/m-2.lsp": "(defun sources-m2 () t)\n",
+    "lib/m-exclu.lsp": "(setq *jamais-charge* t)\n",
     "tests/rouge/f.lsp": suite("rouge", ("echoue", '(is nil "attendu")'), ("passe", "(is t)")),
     "tests/crochet/c.lsp": suite("crochet", ("variable", "(is-equal 42 *variable-crochet*)")),
     "tests/scr/s.lsp": suite("scr-a", ("un", "(is t)"), ("deux", "(is-equal 2 (+ 1 1))")),
@@ -116,7 +145,9 @@ FICHIERS = {
         .PHONY:: help
         help::
         \t@echo "Aide du projet DEMO"
-        AUTOLISP_TEST_GROUPS = foo unitaire cad cad-activex man legacy legacyko rouge crochet scr vide
+        AUTOLISP_TEST_GROUPS = foo unitaire cad cad-activex man legacy legacyko rouge crochet scr vide cote glob tout sources
+        AUTOLISP_TEST_SUITES_cote = src/test-cote-a src/test-cote-b
+        AUTOLISP_TEST_SUITES_glob = src/glob-*.lsp
         AUTOLISP_TEST_DEFAULT_GROUPS = foo unitaire
         AUTOLISP_TEST_PROJECT = DEMO
         AUTOLISP_TEST_HOOKS = hooks/crochet.sh
@@ -251,6 +282,115 @@ class EntryPoints(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(r.stdout.startswith("Aide du projet DEMO"), r.stdout)
         self.assertIn("make test-suite SUITE=", r.stdout)
+
+    # --- Emplacement d'une nouvelle suite (make test-place) -------------------
+
+    def place(self, groupe, nom):
+        r = self.make("test-place", f"GROUP={groupe}", f"NEW={nom}")
+        return r, [tuple(l.split("\t")[1:]) for l in r.stdout.splitlines() if l.strip()]
+
+    def place_ok(self, groupe, nom):
+        r, lignes = self.place(groupe, nom)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return lignes
+
+    def test_place_repertoire(self):
+        self.assertEqual(self.place_ok("foo", "nouveau"), [
+            ("suite", "tests/foo/nouveau.lsp"),
+            ("prelude", "tests/_prelude.lsp"),
+            ("prelude", "tests/foo/_prelude.lsp")])
+        self.assertEqual(self.place_ok("foo", "lent/autre")[-1],
+                         ("prelude", "tests/foo/lent/_prelude.lsp"))
+
+    def test_place_plat(self):
+        # Le manifeste « tout » couvre test-unitaire-* par motif : rien à inscrire.
+        self.assertEqual(self.place_ok("unitaire", "nouveau.lsp"), [
+            ("suite", "tests/test-unitaire-nouveau.lsp"),
+            ("prelude", "tests/_prelude.lsp"),
+            ("prelude", "tests/_prelude-unitaire.lsp")])
+
+    def test_place_plus_long_prefixe(self):
+        r, _ = self.place("cad", "activex-x")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("appartiendrait au groupe cad-activex", r.stderr)
+
+    def test_place_manifeste(self):
+        self.assertEqual(self.place_ok("man", "y"), [
+            ("suite", "tests/test-man-y.lsp"),
+            ("prelude", "tests/_prelude.lsp"),
+            ("prelude", "tests/_prelude-man.lsp"),
+            ("register", "tests/test-man.lsp", '(tu:load-test "tests/test-man-y.lsp")')])
+
+    def test_place_suites_nommees(self):
+        self.assertEqual(self.place_ok("cote", "c"), [
+            ("suite", "src/test-cote-c.lsp"),
+            ("prelude", "tests/_prelude.lsp"),
+            ("declare", "AUTOLISP_TEST_SUITES_cote", "src/test-cote-c"),
+            ("register", "tests/test-tout.lsp", '(tu:load-test "src/test-cote-c.lsp")')])
+        # Un motif dans AUTOLISP_TEST_SUITES_glob : ni déclaration ni inscription.
+        self.assertEqual(self.place_ok("glob", "deux"), [
+            ("suite", "src/glob-deux.lsp"), ("prelude", "tests/_prelude.lsp")])
+
+    def test_place_refus(self):
+        for groupe, nom, message in [("inconnu", "x", "non déclaré"),
+                                     ("foo", "_brouillon", "invalide"),
+                                     ("foo", "../x", "invalide"),
+                                     ("foo", "a*", "invalide"),
+                                     ("unitaire", "sous/x", "sans « / »")]:
+            r, _ = self.place(groupe, nom)
+            self.assertNotEqual(r.returncode, 0, (groupe, nom))
+            self.assertIn(message, r.stderr, (groupe, nom))
+        r = self.make("test-place", "GROUP=foo")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("NEW=", r.stderr)
+
+    def test_place_existante(self):
+        r, lignes = self.place("foo", "a")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(lignes[0], ("suite", "tests/foo/a.lsp"))
+        self.assertIn("existe déjà", r.stderr)
+
+    # --- Sources chargées par les préludes (make test-sources) ----------------
+
+    ATTENDU_SOURCES = [
+        ("source", "tests/_prelude.lsp"),
+        ("source", "tests/sources/_prelude.lsp"),
+        ("source", "lib/a.lsp"),
+        ("source", "lib/b.lsp"),
+        ("source", "lib/m-1.lsp"),
+        ("source", "lib/m-2.lsp"),
+        ("failed", "lib/absent.lsp"),
+    ]
+
+    def sources(self, *args):
+        r = self.make("test-sources", *args)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r, [tuple(l.split("\t")[1:]) for l in r.stdout.splitlines() if l.strip()]
+
+    @unittest.skipUnless(CLAUTOLISP, "clautolisp absent")
+    def test_sources(self):
+        _, lignes = self.sources("SUITE=sources")
+        self.assertEqual([l[:2] for l in lignes[:-1]], self.ATTENDU_SOURCES)
+        dernier = lignes[-1]
+        self.assertEqual(dernier[:2], ("failed", "lib/aucun-*.lsp"))
+        self.assertIn("aucun fichier", dernier[2])
+        self.assertNotIn("m-exclu", str(lignes))
+        # Aucune suite n'est chargée, aucun test n'est lancé.
+        self.assertFalse(any("tests/sources/s.lsp" in l for l in lignes))
+
+    @unittest.skipUnless(CLAUTOLISP, "clautolisp absent")
+    def test_sources_moteur_cao(self):
+        r, lignes = self.sources("SUITE=sources", "AUTOLISP_TEST_CAD_sources=bricscad",
+                                 "AUTOLISP_TEST_SOURCES_OPTIONS=--host nihil")
+        self.assertIn("sources lues sous clautolisp (--host nihil)", r.stderr)
+        self.assertEqual([l[:2] for l in lignes[:-1]], self.ATTENDU_SOURCES)
+
+    @unittest.skipUnless(CLAUTOLISP, "clautolisp absent")
+    def test_sources_par_groupe(self):
+        _, lignes = self.sources("SUITE=test-unitaire-bornage")
+        self.assertEqual(lignes, [("source", "tests/_prelude.lsp"),
+                                  ("source", "tests/_prelude-unitaire.lsp")])
+
 
     # --- Exécution ----------------------------------------------------------
 

@@ -14,12 +14,17 @@
 #   make test-suite SUITE=foo/a     une ou plusieurs suites (fichiers)
 #   make test-list [SUITE=...]      affiche la sélection, n'exécute rien
 #   make test-groups                groupes déclarés et leur moteur
+#   make test-place GROUP=g NEW=nom où écrire une nouvelle suite du groupe g
+#                                   et ce qu'il faut modifier pour la charger
+#   make test-sources [SUITE=...]   fichiers chargés par les préludes de la
+#                                   sélection (clautolisp, aucune suite)
 #   make help                       aide (section ajoutée par help::)
 #
 # Variables de la ligne de commande :
 #   CAD=clautolisp|bricscad|autocad   moteur
 #   VIA=alfe|direct|scr|<lanceur>     mode de lancement
 #   SUITE=...  ONLY=suite[/test]  SKIP=suite/test  JUNIT_DIR=dir  TEST_TIMEOUT=s
+#   GROUP=g NEW=nom (test-place)
 #
 # Contraintes pour le Makefile qui inclut ce fichier : n'écrire que
 # « .PHONY:: » et « help:: » (deux-points doubles). GNU Make refuse qu'une
@@ -72,6 +77,11 @@ TEST_TIMEOUT ?= 600
 SUITE        ?=
 ONLY         ?=
 SKIP         ?=
+GROUP        ?=
+NEW          ?=
+# Options de clautolisp de make test-sources pour un groupe dont le moteur
+# n'est pas clautolisp (ses préludes sont alors lus sous clautolisp).
+AUTOLISP_TEST_SOURCES_OPTIONS ?= $(AUTOLISP_TEST_OPTIONS_clautolisp)
 
 # $(call tu-var,PRÉFIXE,SUFFIXE) : $(PRÉFIXE_SUFFIXE), sinon la forme dont
 # les tirets du suffixe sont remplacés par des soulignés.
@@ -112,6 +122,7 @@ AUTOLISP_TEST_RUN = $(AUTOLISP_TEST_BASH) '$(AUTOLISP_TEST_DRIVER)' \
 	$(if $(ONLY),--only '$(ONLY)') \
 	$(if $(SKIP),--skip '$(SKIP)') \
 	$(if $(AUTOLISP_TEST_CASE_INSENSITIVE),--case-insensitive) \
+	--sources-options '$(AUTOLISP_TEST_SOURCES_OPTIONS)' \
 	--clautolisp '$(CLAUTOLISP)' --alfe '$(ALFE)'
 
 define tu-group-rule
@@ -121,7 +132,7 @@ test-$(1): $(call tu-var,AUTOLISP_TEST_DEPS,$(1))
 endef
 $(foreach g,$(AUTOLISP_TEST_GROUPS),$(eval $(call tu-group-rule,$(g))))
 
-.PHONY:: test test-suite test-list test-groups help
+.PHONY:: test test-suite test-list test-groups test-place test-sources help
 
 # Un seul appel du pilote pour tous les groupes : chaque groupe s'exécute
 # même si un précédent échoue, et ONLY s'applique à l'ensemble des groupes.
@@ -135,6 +146,13 @@ test-suite:
 test-list:
 	@$(AUTOLISP_TEST_RUN) list $(foreach s,$(or $(SUITE),$(AUTOLISP_TEST_DEFAULT_GROUPS)),'$(s)')
 
+test-place:
+	@test -n '$(strip $(GROUP))' && test -n '$(strip $(NEW))' || { echo 'make test-place : GROUP=... NEW=... requis (ex. GROUP=unitaire NEW=objet)' >&2; exit 2; }
+	@$(AUTOLISP_TEST_RUN) place '$(GROUP)' '$(NEW)'
+
+test-sources:
+	@$(AUTOLISP_TEST_RUN) sources $(foreach s,$(or $(SUITE),$(AUTOLISP_TEST_DEFAULT_GROUPS)),'$(s)')
+
 test-groups:
 	@$(foreach g,$(AUTOLISP_TEST_GROUPS),printf '%-20s %s %s %s\n' $(call tu-group-spec,$(g));)
 
@@ -145,5 +163,7 @@ help::
 	@echo "  make test-suite SUITE=g/s      une ou plusieurs suites (fichiers)"
 	@echo "  make test-list [SUITE=...]     sélection résolue, sans exécution"
 	@echo "  make test-groups               moteur et mode de chaque groupe"
+	@echo "  make test-place GROUP=g NEW=n  emplacement d'une nouvelle suite"
+	@echo "  make test-sources [SUITE=...]  sources chargées par les préludes"
 	@echo "  Variables : CAD=clautolisp|bricscad|autocad VIA=alfe|direct|scr"
 	@echo "              ONLY=suite[/test] SKIP=suite/test JUNIT_DIR=dir"
