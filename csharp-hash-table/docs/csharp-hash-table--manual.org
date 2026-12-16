@@ -1,0 +1,259 @@
+#+TITLE: Manuel utilisateur de csharp-hash-table
+#+AUTHOR: Pascal J. Bourguignon
+#+LANGUAGE: fr
+#+OPTIONS: toc:2 num:t
+#+TEXINFO_FILENAME: csharp-hash-table.info
+#+TEXINFO_DIR_CATEGORY: outils-autolisp
+#+TEXINFO_DIR_TITLE: csharp-hash-table: (csharp-hash-table)
+#+TEXINFO_DIR_DESC: Tables de hachage AutoLISP adossées à une DLL .NET.
+
+* Objet
+
+=csharp-hash-table= fournit les tables de hachage de =autolisp-hash-table=
+avec la *même API* sous le préfixe =ch-= (au lieu de =ah-=) :
+
+| =autolisp-hash-table=               | =csharp-hash-table=                 |
+|-------------------------------------+-------------------------------------|
+| =ah-make-hash-table=                | =ch-make-hash-table=                |
+| =ah-hash-table-p=                   | =ch-hash-table-p=                   |
+| =ah-hash-table-count=               | =ch-hash-table-count=               |
+| =ah-hash-table-size=                | =ch-hash-table-size=                |
+| =ah-hash-table-test=                | =ch-hash-table-test=                |
+| =ah-hash-table-rehash-threshold=    | =ch-hash-table-rehash-threshold=    |
+| =ah-gethash= / =ah-*gethash-found-p*= | =ch-gethash= / =ch-*gethash-found-p*= |
+| =ah-puthash=                        | =ch-puthash=                        |
+| =ah-remhash= / =ah-*remhash-found-p*= | =ch-remhash= / =ch-*remhash-found-p*= |
+| =ah-clrhash=                        | =ch-clrhash=                        |
+| =ah-maphash=                        | =ch-maphash=                        |
+| =ah-sxhash=                         | =ch-sxhash=                         |
+
+La différence : la table est une vraie table de hachage .NET
+(=Dictionary=), donc =ch-gethash=, =ch-puthash=, =ch-remhash= sont en O(1)
+amorti, =ch-maphash= en O(n) — là où =ah-= reste interprété.
+
+Ajouts propres à =ch-= : =ch-load-dll=, =ch-free-hash-table=,
+=ch-entity-handle=, =ch-handle-entity=.
+
+* Architecture
+
+#+begin_example
+ AutoLISP                                   .NET (DLL)
+ ------------------------------            -------------------------------
+ ch-puthash, ch-gethash...    --ch--put-->  Bridge.cs : LispFunction ch--*
+   conversion des arguments    ch--get      Table.cs   : Dictionary<Datum,Datum>
+   boîtes pour les listes                   Datum.cs   : valeurs AutoLISP
+#+end_example
+
+- =src/lisp/csharp-hash-table.lsp= : l'API publique ci-dessus, la conversion
+  et l'appel des primitives =ch--*=.
+- =src/core/= : la table (=Table=, =Datum=, =Registry=), sans aucune
+  dépendance à une CAO ; testée seule par =make test-core=.
+- =src/cad/Bridge.cs= : les =LispFunction= ; compilé deux fois, pour AutoCAD
+  (=csharp-hash-table-acad.dll=) et pour BricsCAD
+  (=csharp-hash-table-bricscad.dll=).
+- =src/lisp/ch-reference-backend.lsp= : les mêmes primitives en pur AutoLISP
+  (au-dessus de =autolisp-hash-table=), pour exécuter la couche Lisp sous
+  =clautolisp= tant qu'aucune extension n'y charge la bibliothèque C#.
+
+Un objet table est un symbole =ch-hash-table-N= ; la table réside côté C#,
+désignée par un identifiant entier. Les tables ne sont pas ramassées
+automatiquement : appeler =(ch-free-hash-table table)= quand on n'en a plus
+besoin.
+
+* Types de données acceptés
+
+Les valeurs et les clés AutoLISP sont /copiées/ à travers la frontière
+Lisp/.NET. Ce qui passe tel quel (« nativement ») :
+
+| Type AutoLISP         | Clé | Valeur | Remarque                                  |
+|-----------------------+-----+--------+-------------------------------------------|
+| =nil=, =T=            | oui | oui    |                                           |
+| chaîne                | oui | oui    | comparaison par contenu, sensible à la casse |
+| entier                | oui | oui    | entier 32 bits ; ≠ du réel de même valeur |
+| réel                  | oui | oui    | comparaison exacte ; ≠ de l'entier        |
+| symbole               | oui | oui    | transmis sous forme d'étiquette (voir plus bas) |
+| ename (entité)        | oui | oui    | identité de l'entité ; AutoCAD, BricsCAD  |
+| liste                 | oui | boîte  | clé : copie structurelle ; valeur : boîte |
+
+** Clés
+
+Une clé est un atome natif, ou une *liste* (éventuellement imbriquée) de
+clés. Une clé liste est copiée et comparée structurellement (=equal=), en
+temps proportionnel à sa taille. Les paires pointées sont refusées.
+Avec le test =eq=, les clés listes sont refusées (=eq= sur une liste
+demande l'identité d'objet, qui ne traverse pas la frontière) ; les
+chaînes y sont comparées par contenu.
+
+Tout autre type de clé (jeu de sélection, objet VLA, sous-routine...) est
+refusé par une erreur =ch-hash-table: unsupported key type=.
+
+** Valeurs : les « boîtes » cachées
+
+Une valeur non native (liste, jeu de sélection, objet VLA...) est stockée
+dans un *symbole généré* =ch--box-N= ; c'est ce symbole, atomique, qui
+traverse la frontière et que la table .NET conserve. =ch-gethash= relit la
+valeur du symbole : l'identité est préservée (=eq= au sens d'AutoLISP, pas
+de copie) et les modifications destructives sont visibles. Les symboles de
+boîtes sont recyclés quand la valeur est remplacée, retirée ou la table
+vidée. Cette mécanique est interne : elle ne se voit pas dans l'API.
+
+Les noms =ch--box-N= et =ch-hash-table-N= sont réservés.
+
+** Entités, handles
+
+- *handle -> x* : le handle est une chaîne (=(cdr (assoc 5 (entget e)))=),
+  donc une clé native. Il est comparé *sensiblement à la casse* : AutoCAD
+  et BricsCAD les produisent en majuscules ; normaliser avec =strcase= les
+  handles saisis à la main.
+- *x -> handle* : le handle est une valeur chaîne native.
+- *ename -> x*, *x -> ename* : l'ename est natif, sous forme d'identité
+  d'entité (=ObjectId=). =eq= sur les enames relus est vrai.
+- =(ch-entity-handle ename)= et =(ch-handle-entity handle)= sont de simples
+  raccourcis pour =entget/assoc 5= et =handent=.
+
+Un ename dont l'entité est effacée reste une clé valide ; il n'est pas
+retiré automatiquement.
+
+* Complexité
+
+| Opération                  | Complexité                                       |
+|----------------------------+--------------------------------------------------|
+| =ch-gethash=, =ch-puthash=, =ch-remhash= | O(1) amorti (O(k) pour une clé liste de taille k) |
+| =ch-hash-table-count=      | O(1)                                             |
+| =ch-clrhash=               | O(1) si aucune valeur n'est une boîte ; sinon O(b), b = nombre de boîtes à délier côté Lisp |
+| =ch-maphash=               | O(n) ; parcourt un instantané, la fonction peut modifier la table |
+
+Chaque appel traverse la frontière Lisp/.NET : la constante est celle d'un
+appel de fonction .NET plus la conversion des arguments, pas celle de
+l'interpréteur AutoLISP. =make test-core= vérifie le comportement en O(1)
+(mesure du temps par opération pour n multiplié par 8, et de =clear=).
+
+L'ordre de =ch-maphash= n'est pas spécifié.
+
+* Différences avec autolisp-hash-table
+
+- Le paramètre =size= de =ch-make-hash-table= est une indication
+  (=ch-hash-table-size= rend la valeur demandée, pas une capacité réelle) ;
+  =rehash-size= et =rehash-threshold= sont validés et conservés mais la
+  croissance est gérée par .NET.
+- Seuls les tests =eq= et =equal= existent, comme dans =ah-=.
+- Les tables doivent être libérées par =ch-free-hash-table=.
+- Les erreurs sont signalées par =vl-exit-with-error= (la fonction =error=
+  n'existe pas sous AutoCAD).
+
+* Utiliser la bibliothèque dans un projet client
+
+** Compiler la DLL
+
+Prérequis : le SDK .NET (=dotnet=) et une installation d'AutoCAD et/ou de
+BricsCAD (les DLL de référence =accoremgd.dll=, =acdbmgd.dll= ou
+=TD_Mgd.dll=, =BrxMgd.dll= ne sont pas redistribuées).
+
+Cibles du Makefile de =csharp-hash-table= :
+
+#+begin_src sh
+make build-acad      ACAD_DIR="C:\Program Files\Autodesk\AutoCAD 2022"
+make build-bricscad  BRICSCAD_DIR="C:\Program Files\Bricsys\BricsCAD V25 fr_FR"
+# -> build/acad/csharp-hash-table-acad.dll
+#    build/bricscad/csharp-hash-table-bricscad.dll
+#+end_src
+
+Dans le Makefile d'un projet client, déléguer à ce sous-projet :
+
+#+begin_src makefile
+CSHARP_HASH_TABLE_DIR ?= ../outils-autolisp/csharp-hash-table
+
+$(CSHARP_HASH_TABLE_DIR)/build/acad/csharp-hash-table-acad.dll:
+	$(MAKE) -C $(CSHARP_HASH_TABLE_DIR) build-acad
+
+test-autocad: $(CSHARP_HASH_TABLE_DIR)/build/acad/csharp-hash-table-acad.dll
+	CH_DLL="$(abspath $<)" alfe -norc --autocad --mode batch \
+	    -l tests/load-dll.lsp -l .../csharp-hash-table.lsp -l ... -x '(C:MAIN)' -q
+#+end_src
+
+Le projet client n'a pas à référencer la DLL en C# : elle n'est utilisée que
+depuis AutoLISP. (Pour un projet C# qui voudrait réutiliser =Table= et
+=Datum=, ajouter =src/core/*.cs= à sa compilation.)
+
+** Charger la DLL et la couche Lisp
+
+#+begin_src lisp
+(load "csharp-hash-table/src/lisp/csharp-hash-table.lsp")
+(ch-load-dll "C:/chemin/build/acad/csharp-hash-table-acad.dll")
+;; ou, sous BricsCAD : .../csharp-hash-table-bricscad.dll
+#+end_src
+
+=ch-load-dll= exécute =NETLOAD= et vérifie que la DLL répond. Hors
+ligne de commande, =NETLOAD= peut aussi se faire par =acad.lsp=, un
+fichier =.bundle= (=PackageContents.xml=) ou la variable de démarrage de
+la CAO. Avec =alfe=, un fichier =-l= appelant =(command "_.NETLOAD" ...)=
+suffit (voir =tests/lisp/load-dll.lsp=).
+
+** Utiliser
+
+#+begin_src lisp
+(setq h (ch-make-hash-table 'equal 100 2.0 0.5))
+(ch-puthash h "2A" (list 1 2 3))        ; valeur liste : boîte cachée
+(ch-puthash h (car (entsel)) "2A")      ; clé ename
+(ch-gethash h "2A" nil)                 ; -> (1 2 3), même objet
+(ch-maphash (function (lambda (k v) (princ k))) h)
+(ch-free-hash-table h)
+#+end_src
+
+** Sous clautolisp
+
+La DLL ne s'y charge pas (aucune extension n'existe encore). Charger à la
+place le backend de référence, qui définit les mêmes primitives en pur
+Lisp au-dessus de =autolisp-hash-table= :
+
+#+begin_src lisp
+(load "autolisp-vector/src/autolisp-vector.lsp")
+(load "autolisp-hash-table/src/autolisp-hash-table.lsp")
+(load "csharp-hash-table/src/lisp/csharp-hash-table.lsp")
+(load "csharp-hash-table/src/lisp/ch-reference-backend.lsp")
+#+end_src
+
+Ce backend valide la couche Lisp et le protocole ; il n'a pas les
+performances de la DLL et ne gère pas les enames. Une extension de
+clautolisp pourra à terme charger la bibliothèque compilée à partir de
+=src/core/= et définir les primitives =ch--*= (le protocole est décrit
+ci-dessous).
+
+* Protocole des primitives ch--*
+
+Chaque primitive rend une liste =(STATUT ...)= : =1= succès, =0= clé
+absente, =-1= erreur (le second élément est le message). Symbole =foo=
+sur le fil : =(-559038737 0 "FOO")= ; boîte : =(-559038737 1 "CH--BOX-3")=
+(AutoCAD refuse les symboles comme arguments d'une =LispFunction= et
+déforme les paires pointées à cdr chaîne).
+
+| Primitive             | Résultat                                           |
+|-----------------------+----------------------------------------------------|
+| =(ch--new EQUAL-P)=   | =(1 ID)=                                           |
+| =(ch--free ID)=       | =(1 boîte...)= : noms à délier côté Lisp          |
+| =(ch--count ID)=      | =(1 N)=                                            |
+| =(ch--get ID CLÉ)=    | =(1 VALEUR)= ou =(0)=                              |
+| =(ch--put ID CLÉ VAL)=| =(1 ANCIENNE)= ou =(0)=                            |
+| =(ch--rem ID CLÉ)=    | =(1 ANCIENNE)= ou =(0)=                            |
+| =(ch--clr ID)=        | =(1 boîte...)=                                     |
+| =(ch--entries ID)=    | =(1 K1 V1 K2 V2 ...)=                              |
+| =(ch--sxhash CLÉ)=    | =(1 ENTIER)=                                       |
+| =(ch--version)=       | =(1 "x.y.z.w")=                                    |
+| =(ch--describe ...)=  | texte : diagnostic des types reçus                 |
+
+* Tests
+
+#+begin_src sh
+make test-core          # C# seul : sémantique, types, O(1) mesuré
+make test-clautolisp    # couche Lisp sur le backend de référence
+make test-autocad       # compile la DLL, la charge sous AutoCAD (alfe), tests Lisp
+make test-bricscad      # idem sous BricsCAD
+make test               # l'ensemble
+make test-load-autocad  # chargement seul de la DLL
+#+end_src
+
+Les tests Lisp sont écrits avec =autolisp-test= et sont les mêmes sur les
+trois moteurs (=tests/lisp/ch-tests.lsp=) ; le test d'entités (ename,
+handle) s'ignore sur un moteur sans entités. Sur un shell MSYS2 minimal, le
+Makefile fournit lui-même =USERPROFILE=, =APPDATA=, =ProgramData= et
+=ProgramFiles=, dont dotnet/NuGet a besoin.

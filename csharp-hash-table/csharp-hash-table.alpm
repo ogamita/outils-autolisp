@@ -1,0 +1,13 @@
+;;;; -*- mode:lisp -*-
+;;;; ALPM system definition for CSHARP-HASH-TABLE.
+;;;; La DLL .NET (build/acad, build/bricscad) se charge à part : (ch-load-dll).
+;;;; Sous clautolisp, charger src/lisp/ch-reference-backend.lsp après le système.
+;;;; Usage: (alpm-register-directory "/path/to/outils-autolisp")
+;;;;        (alpm-load-system "csharp-hash-table")
+(alpm-define-system 1
+ '(name        "csharp-hash-table"
+   version     "1.12.2"
+   description "Hash tables backed by a .NET DLL (same API as autolisp-hash-table, ch- prefix)."
+   encoding    "utf-8"
+   pathname    "src/lisp"
+   files       ("csharp-hash-table")))
