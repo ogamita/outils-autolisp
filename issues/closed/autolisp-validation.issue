@@ -285,8 +285,10 @@ sur CAO échoue, l'alternative reste une fonction .NET de test
     =DOC-ACTIVE= d'un document jamais vu (documents vus au tableau
     noir : ouverts à l'installation, signalés, enregistrés ; retirés à
     la fermeture). Sous BricsCAD, l'événement « document créé » vient
-    avant et la ligne n'est pas doublée. Testé sans CAO ; pas encore
-    rejoué sur CAO.
+    avant et la ligne n'est pas doublée. Rejoué sous AutoCAD 2022
+    (=TVESSAI=, 2026-12-16, 0 échec) : =DOC-CREE Dessin2.dwg= juste avant
+    son premier =DOC-ACTIVE=, et pas de =DOC-OUVERT= pour le DXF que la
+    sonde vient d'enregistrer. Pas rejoué sous BricsCAD.
   - Horodatage à la milliseconde confirmé sur les deux CAO ; =CRLF= sur
     les deux.
   - Conditions de lancement sur pfenny : la CAO doit appartenir à la
@@ -299,7 +301,7 @@ sur CAO échoue, l'alternative reste une fonction .NET de test
     par la commande =TVSONDE=, où =command= est permis.
 - Non essayé sur CAO :
   - =tv:verifier= ;
-  - repli =DOC-CREE= au premier =DOC-ACTIVE= (sous AutoCAD), =LISP-ERREUR= ;
+  - repli =DOC-CREE= sous BricsCAD (non doublé), =LISP-ERREUR= ;
   - poignées de blocs dynamiques.
 
 ** Écarts de clautolisp relevés (à reporter dans clautolisp)
