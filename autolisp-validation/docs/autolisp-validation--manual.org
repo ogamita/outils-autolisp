@@ -130,6 +130,14 @@ Un événement par ligne, champs séparés par des tabulations :
 Le chemin d'un document jamais enregistré est son nom. Les chemins sont
 écrits avec des =/=.
 
+=DOC-CREE= et =DOC-OUVERT= sont écrits une fois par document, au premier
+des deux événements « document créé » et « document devenu courant » :
+AutoCAD 2022 ne déclenche pas le premier (mesuré, pour =._NEW= tapé comme
+pour =vla-add=), BricsCAD le déclenche juste avant le second. La sonde
+garde au tableau noir les documents déjà vus : ceux ouverts à
+l'installation, ceux déjà signalés et ceux enregistrés. Un document fermé
+en sort.
+
 =(tv:journaliser TYPE CHAMP)= ajoute un événement (marqueur posé par le
 scénario, par exemple).
 
@@ -479,4 +487,7 @@ BricsCAD V25. Le journal de BricsCAD contient l'enregistrement DXF
 d'AutoCAD contient le changement de document, la fermeture et la
 commande LINE, mais ni =DOC-CREE= pour un document ajouté par =vla-add=,
 ni =DOC-SAUVE= après =vla-saveas= : à vérifier avec =._NEW= et =QSAVE=
-tapés par le pilote.
+tapés par le pilote. Le pilote l'a fait ensuite : =QSAVE= tapé et
+=SaveAs= par COM donnent =DOC-SAUVE= (seul =vla-saveas= appelé depuis
+Lisp ne le donne pas) ; =CLOSE= tapé donne =DOC-FERME= ; =._NEW= tapé ne
+déclenche pas non plus « document créé », d'où le repli ci-dessus.

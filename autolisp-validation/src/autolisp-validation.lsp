@@ -521,10 +521,38 @@
 (defun tv--doc-de-args (args)
   (if (and args (= (type (car args)) 'VLA-OBJECT)) (car args)))
 
-(defun tv--cb-doc-cree (reacteur args / doc chemin)
-  (setq doc (tv--doc-de-args args))
-  (if doc
+(defun tv--cle-document (doc / cle)
+  ;; Identité d'un document pour l'ensemble des documents vus : son
+  ;; chemin, ou son nom s'il n'a jamais été enregistré, en majuscules.
+  (setq cle (vl-catch-all-apply 'tv--chemin-ou-nom (list doc)))
+  (if (= (type cle) 'STR) (strcase cle)))
+
+(defun tv--documents-vus ()
+  (vl-bb-ref '*tv-documents-vus*))
+
+(defun tv--marquer-vu (cle)
+  (if (and cle (not (member cle (tv--documents-vus))))
+    (vl-bb-set '*tv-documents-vus* (cons cle (tv--documents-vus)))))
+
+(defun tv--oublier-vu (cle)
+  (if cle
+    (vl-bb-set '*tv-documents-vus* (vl-remove cle (tv--documents-vus)))))
+
+(defun tv--marquer-documents-ouverts (/ doc)
+  ;; Les documents ouverts à l'installation sont réputés vus.
+  (vl-bb-set '*tv-documents-vus* nil)
+  (foreach doc (tv--liste-documents)
+    (tv--marquer-vu (tv--cle-document doc))))
+
+(defun tv--signaler-apparition (doc / cle chemin)
+  ;; DOC-CREE ou DOC-OUVERT, une seule fois par document. Appelée par
+  ;; :vlr-documentCreated et par :vlr-documentBecameCurrent : AutoCAD
+  ;; 2022 ne déclenche pas le premier (mesuré, document créé par Lisp ou
+  ;; par ._NEW tapé) ; BricsCAD le déclenche, avant le second.
+  (setq cle (tv--cle-document doc))
+  (if (and cle (not (member cle (tv--documents-vus))))
     (progn
+      (tv--marquer-vu cle)
       (setq chemin (vl-catch-all-apply 'tv--chemin-document (list doc)))
       (if (and (= (type chemin) 'STR) (/= chemin ""))
         (tv--journaliser-sans-erreur "DOC-OUVERT" chemin)
@@ -532,19 +560,33 @@
           "DOC-CREE"
           (vl-catch-all-apply 'tv--nom-document (list doc)))))))
 
+(defun tv--cb-doc-cree (reacteur args / doc)
+  (setq doc (tv--doc-de-args args))
+  (if doc (vl-catch-all-apply 'tv--signaler-apparition (list doc)))
+  nil)
+
 (defun tv--cb-doc-active (reacteur args / doc)
   (setq doc (tv--doc-de-args args))
   (if doc
-    (tv--journaliser-sans-erreur
-      "DOC-ACTIVE" (vl-catch-all-apply 'tv--chemin-ou-nom (list doc)))))
+    (progn
+      (vl-catch-all-apply 'tv--signaler-apparition (list doc))
+      (tv--journaliser-sans-erreur
+        "DOC-ACTIVE" (vl-catch-all-apply 'tv--chemin-ou-nom (list doc))))))
 
 (defun tv--cb-doc-ferme (reacteur args / doc)
   (setq doc (tv--doc-de-args args))
   (if doc
-    (tv--journaliser-sans-erreur
-      "DOC-FERME" (vl-catch-all-apply 'tv--chemin-ou-nom (list doc)))))
+    (progn
+      ;; Un nom libéré peut resservir à un document créé plus tard.
+      (vl-catch-all-apply 'tv--oublier-vu (list (tv--cle-document doc)))
+      (tv--journaliser-sans-erreur
+        "DOC-FERME" (vl-catch-all-apply 'tv--chemin-ou-nom (list doc))))))
 
 (defun tv--cb-doc-sauve (reacteur args)
+  ;; Le document enregistré change de chemin : le nouveau est déjà vu.
+  (vl-catch-all-apply
+    (function (lambda () (tv--marquer-vu (tv--cle-document (tv--document-actif)))))
+    nil)
   (tv--journaliser-sans-erreur
     "DOC-SAUVE"
     (if (and args (= (type (car args)) 'STR))
@@ -629,6 +671,7 @@
   (if (not (tv--creer-repertoire (tv--repertoire-resultats)))
     (tv--erreur (strcat "impossible de créer " (tv--repertoire-resultats))))
   (tv--installer-reacteurs)
+  (vl-catch-all-apply 'tv--marquer-documents-ouverts nil)
   (tv--journaliser "SONDE-PRETE" *tv:version*)
   travail)
 
@@ -1591,6 +1634,10 @@
     (tv--erreur (strcat "enregistrement DXF : " (tv--message-erreur r))))
   (if (not (tv--dxf-complet-p chemin))
     (tv--erreur (strcat "DXF incomplet ou absent : " chemin)))
+  ;; Sous AutoCAD, vla-saveas appelé depuis Lisp ne déclenche pas
+  ;; :vlr-saveComplete : le nouveau chemin est marqué vu ici, sans quoi
+  ;; le prochain DOC-ACTIVE le signalerait comme DOC-OUVERT.
+  (vl-catch-all-apply 'tv--marquer-vu (list (tv--cle-document doc)))
   chemin)
 
 ;;; ------------------------------------------------------------------

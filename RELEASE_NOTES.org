@@ -41,8 +41,10 @@ d'=autolisp-test=, hors du système parapluie =outils-autolisp=).
   test-clautolisp=, inclus dans =make test-clautolisp=).
 - Essai sur CAO (=TVESSAI=, alfe 2.4.52, pfenny, 2026-12-16) : 0 échec sous
   AutoCAD 2022 et sous BricsCAD V25. Sous AutoCAD, un document ajouté par
-  =vla-add= ne donne pas =DOC-CREE=, et =vla-saveas= ne donne pas
-  =DOC-SAUVE= ; BricsCAD journalise les deux. Un document jamais
+  =vla-add= ou par =._NEW= tapé ne déclenche pas « document créé » : la
+  sonde écrit alors =DOC-CREE= au premier =DOC-ACTIVE= du document.
+  =vla-saveas= appelé depuis Lisp ne donne pas =DOC-SAUVE= (=QSAVE= tapé
+  et =SaveAs= par COM le donnent). Un document jamais
   enregistré n'a plus de chemin sous BricsCAD (son =FullName= y est son
   nom).
 - =check-version-coherence= vérifie aussi la version annoncée par la sonde

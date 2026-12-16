@@ -368,6 +368,41 @@
       (is (< (abs (- t1 (tv--date-ms))) 2000.0) "nouvelle base proche de DATE")
       (is (<= (vl-bb-ref '*tv-horloge-ms*) (getvar "MILLISECS")) "base remise à MILLISECS"))))
 
+(defun tvt-compter-apparitions (chemin / ligne n)
+  (setq n 0)
+  (foreach ligne (tv--lire-lignes chemin)
+    (if (or (vl-string-search "\tDOC-CREE\t" ligne)
+            (vl-string-search "\tDOC-OUVERT\t" ligne))
+      (setq n (1+ n))))
+  n)
+
+(deftest
+  "réacteurs de documents : DOC-CREE une seule fois, même sans :vlr-documentCreated"
+  (function
+    (lambda (/ travail journal doc)
+      (setq travail (tvt-travail "apparitions"))
+      (setq journal (strcat travail "/sonde/journal.txt"))
+      (vl-file-delete journal)
+      (tv:installer travail)
+      (setq doc (tv--document-actif))
+      (is (member (tv--cle-document doc) (tv--documents-vus)) "document ouvert à l'installation : vu")
+      (tv--cb-doc-active nil (list doc))
+      (is-equal 0 (tvt-compter-apparitions journal) "déjà vu : pas de DOC-CREE")
+      ;; Document inconnu (AutoCAD : pas de :vlr-documentCreated).
+      (vl-bb-set '*tv-documents-vus* nil)
+      (tv--cb-doc-active nil (list doc))
+      (is-equal 1 (tvt-compter-apparitions journal) "premier DOC-ACTIVE : DOC-CREE")
+      (tv--cb-doc-active nil (list doc))
+      (tv--cb-doc-cree nil (list doc))
+      (is-equal 1 (tvt-compter-apparitions journal) "une seule fois")
+      ;; BricsCAD : :vlr-documentCreated avant :vlr-documentBecameCurrent.
+      (tv--cb-doc-ferme nil (list doc))
+      (is (not (member (tv--cle-document doc) (tv--documents-vus))) "oublié à la fermeture")
+      (tv--cb-doc-cree nil (list doc))
+      (tv--cb-doc-active nil (list doc))
+      (is-equal 2 (tvt-compter-apparitions journal) "créé puis activé : une ligne de plus")
+      (tv:installer travail))))
+
 (deftest
   "tv--chemin-plein : un FullName sans dossier désigne un document jamais enregistré"
   (function
