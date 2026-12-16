@@ -368,6 +368,16 @@
       (is (< (abs (- t1 (tv--date-ms))) 2000.0) "nouvelle base proche de DATE")
       (is (<= (vl-bb-ref '*tv-horloge-ms*) (getvar "MILLISECS")) "base remise à MILLISECS"))))
 
+(deftest
+  "tv--chemin-plein : un FullName sans dossier désigne un document jamais enregistré"
+  (function
+    (lambda ()
+      (is-equal "" (tv--chemin-plein "") "AutoCAD : vide")
+      (is-equal "" (tv--chemin-plein "Dessin2.dwg") "BricsCAD : nom seul")
+      (is-equal "" (tv--chemin-plein nil) "absent")
+      (is-equal "C:/d/a.dwg" (tv--chemin-plein "C:\\d\\a.dwg") "barres inverses normalisées")
+      (is-equal "C:/d/a.dxf" (tv--chemin-plein "C:/d/a.dxf") "barres obliques"))))
+
 ;;; ------------------------------------------------------------------
 ;;; Désignations du scénario et fonctions écran du pilote
 ;;; ------------------------------------------------------------------

@@ -162,8 +162,8 @@ avec l'argument d'encodage du moteur. Aucun BOM n'est ainsi écrit.
 
 Fins de ligne : =write-line= écrit =LF= sous clautolisp, mais =CRLF= sous
 AutoCAD 2022 (mesuré : toutes les lignes du journal ; mode texte de
-Windows, qu'AutoLISP ne permet pas d'éviter). BricsCAD n'est pas encore
-mesuré. Le contrat d'interface l'admet (« lignes terminées par =LF=,
+Windows, qu'AutoLISP ne permet pas d'éviter) et sous BricsCAD V25
+(mesuré). Le contrat d'interface l'admet (« lignes terminées par =LF=,
 éventuellement précédé de =CR= ») : les lecteurs coupent sur =LF= et
 retirent un =CR= final.
 
@@ -462,3 +462,21 @@ les vérifications qui ne demandent pas de geste (état, installation,
 manuelles restantes (Échap, =._NEW=, changement de document, fermeture,
 capture d'écran, erreur Lisp). Le journal et le DXF sont ensuite relus
 octet par octet hors de la CAO.
+
+Lancement par alfe (mode automation) sur le poste Windows : la CAO doit
+appartenir à la session du bureau. Lancée depuis ssh, AutoCAD démarre
+mais COM ne l'atteint pas (erreur 462) ; passer par =explorer.exe= et un
+fichier =.bat= qui appelle alfe. Pour BricsCAD hors EPURE, poser
+=AUTOLISP_BRICSCAD_PROFILE= sur un profil existant. Sous alfe, AutoCAD
+refuse =command= hors contexte de commande (« fonction d'ordre
+incorrecte », non rattrapable) : =TVESSAI= passe sa commande LINE par
+=SendCommand=. Les requêtes du pilote, elles, arrivent par la commande
+=TVSONDE=, où =command= est permis.
+
+Résultats du 2026-12-16 (alfe 2.4.52) : 0 échec sous AutoCAD 2022 et sous
+BricsCAD V25. Le journal de BricsCAD contient l'enregistrement DXF
+(=DOC-SAUVE=), le document ajouté puis fermé et la commande LINE. Celui
+d'AutoCAD contient le changement de document, la fermeture et la
+commande LINE, mais ni =DOC-CREE= pour un document ajouté par =vla-add=,
+ni =DOC-SAUVE= après =vla-saveas= : à vérifier avec =._NEW= et =QSAVE=
+tapés par le pilote.

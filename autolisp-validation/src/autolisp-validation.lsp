@@ -407,10 +407,18 @@
 (defun tv--nom-document (doc)
   (vl-princ-to-string (vla-get-name doc)))
 
-(defun tv--chemin-document (doc / plein)
+(defun tv--chemin-plein (plein)
+  ;; FullName -> chemin normalisé, ou "" pour un document jamais
+  ;; enregistré : AutoCAD donne alors "", BricsCAD le seul nom
+  ;; (« Dessin2.dwg »), sans dossier.
+  (if (and (= (type plein) 'STR)
+           (or (vl-string-search "/" plein) (vl-string-search "\\" plein)))
+    (tv--chemin plein)
+    ""))
+
+(defun tv--chemin-document (doc)
   ;; Chemin complet du document, ou "" s'il n'a jamais été enregistré.
-  (setq plein (tv--essayer 'vla-get-fullname (list doc)))
-  (if (and plein (/= plein "")) (tv--chemin plein) ""))
+  (tv--chemin-plein (tv--essayer 'vla-get-fullname (list doc))))
 
 (defun tv--chemin-ou-nom (doc / chemin)
   (setq chemin (tv--chemin-document doc))

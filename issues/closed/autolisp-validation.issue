@@ -209,7 +209,7 @@ l'en-tête d'=outils-autolisp.alpm=.
 - Fin de ligne : sous AutoCAD 2022, =write-line= écrit =CRLF=. Mesuré
   sur les 111 lignes d'un journal, par la session qui écrit le pilote ;
   c'est le mode texte de Windows, qu'AutoLISP ne permet pas d'éviter.
-  BricsCAD n'est pas mesuré. Le contrat d'interface de la conception a
+  BricsCAD V25 écrit aussi =CRLF= (mesuré sur son journal). Le contrat d'interface de la conception a
   été amendé en conséquence : lignes terminées par =LF=, éventuellement
   précédé de =CR= ; le pilote retire le =CR=.
 - Horodatage : =DATE= n'a que la seconde sous AutoCAD 2022 (mesuré). La
@@ -219,6 +219,10 @@ l'en-tête d'=outils-autolisp.alpm=.
   =(1000 . "UUID")= suivie de =(1000 . valeur)= au premier niveau ; repli
   sur un attribut d'étiquette =UUID= (listes paramétrables
   =*tv:applis-uuid*=, =*tv:etiquettes-uuid*=). À confirmer avec SCHMS+.
+- Document jamais enregistré : son =FullName= est =""= sous AutoCAD, son
+  seul nom (« Dessin2.dwg ») sous BricsCAD. La sonde tient un =FullName=
+  sans dossier pour « pas de chemin » : =DOC-CREE= et non =DOC-OUVERT=,
+  =chemin= vide dans =tv:etat=.
 
 ** Poignées de paramètres de blocs dynamiques
 
@@ -238,7 +242,7 @@ sur CAO échoue, l'alternative reste une fonction .NET de test
 ** Tests
 
 - Sans CAO (clautolisp =--dialect bricscad=, =make test-clautolisp= du
-  sous-projet) : suite principale 23/23, suite DXF 3/3 (dessin relu
+  sous-projet) : suite principale 30/30, suite DXF 3/3 (dessin relu
   après =tv:enregistrer-dxf=), contrôle des octets du journal et des
   résultats par =tests/test_fichiers.py= : verts.
 - Avec CAO, AutoCAD 2022 (24.1s) sur pfenny, essai rapporté par la
@@ -252,11 +256,41 @@ sur CAO échoue, l'alternative reste une fonction .NET de test
   - =tv:enregistrer-dxf nil= : deux DXF successifs identiques après
     normalisation ;
   - CMD-DEBUT et CMD-FIN ont suffi pour attendre le repos.
+- Avec CAO, essai =TVESSAI= (=tests/essai-cao.lsp=) lancé par alfe
+  2.4.52 en mode automation, le 2026-12-16 sur pfenny, sur AutoCAD 2022
+  (24.1s) puis BricsCAD V25 (fr_FR) : *0 échec sur les deux CAO*. Les
+  étapes couvrent =tv:installer=, =tv:charger-partout=, =tv:etat=,
+  =tv:documents=, la recherche par UUID (attribut et XDATA), par bloc et
+  par proximité, =tv:poignees=, =tv:zoomer-objet=, =tv:ecran=,
+  =tv:preselectionner=, =tv:ecran-objet=, =tv:ecran-poignee=,
+  =tv:ecran-point= (désignation =(bloc "TVB" "NOM" "A1")=),
+  =tv:enregistrer-dxf= (en-tête =AC1032=) et =tv:repondre=. Un document
+  est ensuite ajouté puis fermé par =vla-add= / =vla-close=, et une
+  commande LINE passée par =SendCommand=.
+  - Journal BricsCAD complet : =SONDE-PRETE=, =DOC-SAUVE=, document
+    ajouté, =DOC-ACTIVE=, =DOC-FERME=, =CMD-DEBUT= / =CMD-FIN LINE=.
+    Le document ajouté y était noté =DOC-OUVERT= (nom pris pour un
+    chemin) : corrigé depuis (voir les décisions).
+  - Journal AutoCAD : =DOC-ACTIVE=, =DOC-FERME=, =CMD-DEBUT= /
+    =CMD-FIN LINE= présents ; *ni =DOC-CREE= pour le document ajouté par
+    =vla-add=, ni =DOC-SAUVE= après =vla-saveas=*. Cause non établie
+    (réacteurs d'un espace de noms par document, appels venus de Lisp).
+    À vérifier par le pilote avec =._NEW= et =QSAVE= tapés.
+  - Horodatage à la milliseconde confirmé sur les deux CAO ; =CRLF= sur
+    les deux.
+  - Conditions de lancement sur pfenny : la CAO doit appartenir à la
+    session du bureau (lancement par =explorer.exe=). Lancée depuis ssh,
+    AutoCAD démarre, mais COM ne l'atteint pas (erreur 462) et elle
+    disparaît au bout de 3 à 4 minutes. Sous alfe automation, AutoCAD
+    refuse =command= hors contexte de commande (« fonction d'ordre
+    incorrecte », non rattrapable par =vl-catch-all-apply=) : l'essai
+    passe donc LINE par =SendCommand=. Les requêtes du pilote arrivent
+    par la commande =TVSONDE=, où =command= est permis.
 - Non essayé sur CAO :
-  - =tv:ecran-poignee=, =tv:verifier= ;
-  - réacteurs de documents (=._NEW=, fermeture) ;
-  - poignées de blocs dynamiques ;
-  - BricsCAD.
+  - =tv:verifier= ;
+  - réacteurs de documents provoqués par l'utilisateur (=._NEW= tapé,
+    fermeture à la souris), =LISP-ERREUR= ;
+  - poignées de blocs dynamiques.
 
 ** Écarts de clautolisp relevés (à reporter dans clautolisp)
 

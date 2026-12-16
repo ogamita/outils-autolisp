@@ -68,8 +68,14 @@
                      (list "autolisp-validation.lsp introuvable (TVT_SOURCE)")))
   ;; Commande terminée : CMD-DEBUT et CMD-FIN dans le journal.
   (tvt-essai-noter "fabriquer-dessin" 'tvt-fabriquer-dessin nil)
-  (tvt-essai-noter "commande LINE"
-                   'command (list "._LINE" "0,-50" "10,-50" ""))
+  ;; Par SendCommand : appelé par alfe (automation), l'essai n'est pas dans
+  ;; un contexte de commande et AutoCAD y refuse command (« fonction
+  ;; d'ordre incorrecte », non rattrapable). La ligne est tracée après le
+  ;; retour de TVESSAI ; le journal la montre.
+  (tvt-essai-noter "commande LINE (SendCommand)"
+                   'vla-sendcommand
+                   (list (vla-get-activedocument (vlax-get-acad-object))
+                         "._LINE 0,-50 10,-50  "))
   ;; Résolution d'objets.
   (setq tvt-ec-objet
         (tvt-essai-noter "objet-par-uuid attribut" 'tv:objet-par-uuid
